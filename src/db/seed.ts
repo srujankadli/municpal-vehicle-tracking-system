@@ -147,37 +147,6 @@ export async function seedDemoData(): Promise<void> {
     );
     const loc3Id = l3Rows[0].id;
 
-    // Migrate any legacy/mock locality foreign key references to authentic localities
-    await client.query(`
-      UPDATE properties SET locality_id = $2
-      WHERE tenant_id = $1 AND locality_id != $2 AND locality_id != $3 AND locality_id != $4
-    `, [vhmcTenantId, loc1Id, loc2Id, loc3Id]);
-
-    await client.query(`
-      UPDATE vehicle_shifts SET locality_id = $2
-      WHERE tenant_id = $1 AND locality_id != $2 AND locality_id != $3 AND locality_id != $4
-    `, [vhmcTenantId, loc1Id, loc2Id, loc3Id]);
-
-    await client.query(`
-      UPDATE bills SET assigned_route_id = $2
-      WHERE tenant_id = $1 AND assigned_route_id IS NOT NULL AND assigned_route_id != $2 AND assigned_route_id != $3 AND assigned_route_id != $4
-    `, [vhmcTenantId, loc1Id, loc2Id, loc3Id]);
-
-    await client.query(`
-      UPDATE complaints SET locality_id = $2
-      WHERE tenant_id = $1 AND locality_id IS NOT NULL AND locality_id != $2 AND locality_id != $3 AND locality_id != $4
-    `, [vhmcTenantId, loc1Id, loc2Id, loc3Id]);
-
-    await client.query(`
-      UPDATE collection_stop_logs SET locality_id = $2
-      WHERE tenant_id = $1 AND locality_id IS NOT NULL AND locality_id != $2 AND locality_id != $3 AND locality_id != $4
-    `, [vhmcTenantId, loc1Id, loc2Id, loc3Id]);
-
-    // Clean up obsolete mock localities
-    await client.query(`
-      DELETE FROM localities WHERE tenant_id = $1 AND id != $2 AND id != $3 AND id != $4
-    `, [vhmcTenantId, loc1Id, loc2Id, loc3Id]);
-
     // Tenant 1 Assessment Rates (Official Municipal Tariffs)
     await client.query(`DELETE FROM assessment_rates WHERE tenant_id = $1`, [vhmcTenantId]);
     await client.query(
