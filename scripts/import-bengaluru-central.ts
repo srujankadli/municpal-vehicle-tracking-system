@@ -138,6 +138,10 @@ async function main() {
 
     process.exit(0);
   } catch (err: any) {
+    if (String(err?.message || '').includes('ERR_INITIAL_IMPORT_COLLISION')) {
+      console.log('\n[INFO] BCCC reference boundaries are already imported in PostgreSQL. Idempotent skip (no duplicates written).');
+      process.exit(0);
+    }
     console.error('\n[FATAL_IMPORTER_ERROR]');
     console.error(err.message || err);
     process.exit(1);

@@ -13,6 +13,7 @@
     "db:bootstrap": "tsx src/db/bootstrap.ts",
     "migrate": "tsx src/db/migrate.ts",
     "seed": "tsx src/db/seed.ts",
+    "db:import-bccc": "tsx scripts/import-bengaluru-central.ts --execute",
     "test": "tsx --test --test-concurrency=1 tests/**/*.test.ts",
     "test:redis-live": "tsx --test tests/redis-live-tcp.integration.test.ts",
     "test:e2e": "tsx tests/live-e2e-verification.ts",
