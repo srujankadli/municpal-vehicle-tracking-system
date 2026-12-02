@@ -7,13 +7,35 @@ import propertyRoutes from './api/v1/property.routes';
 import accountingRoutes from './api/v1/accounting.routes';
 import telemetryRoutes from './api/v1/telemetry.routes';
 import citizenTrackingRoutes from './api/v1/citizen-tracking.routes';
+import authorityTrackingRoutes from './api/v1/authority-tracking.routes';
 import paymentRoutes from './api/v1/payment.routes';
 import webhookRoutes from './api/v1/webhook.routes';
+import billingRoutes from './api/v1/billing.routes';
+import driverRoutes from './api/v1/driver-portal.routes';
+import complaintRoutes from './api/v1/complaint.routes';
+import { scheduleRoutes } from './api/v1/schedule.routes';
+import { stopLoggingRoutes } from './api/v1/stop-logging.routes';
+import { driverWorkforceRoutes } from './api/v1/driver-workforce.routes';
+import referenceRoutes from './api/v1/reference.routes';
+import complianceEvidenceRoutes from './api/v1/compliance-evidence.routes';
+import complianceWorkflowRoutes from './api/v1/compliance-workflow.routes';
 import { config } from './config';
+import { runtimePool } from './db/pool';
+import { requestCorrelationMiddleware } from './api/middleware/request-logger.middleware';
 
 export function createApp(): Express {
   const app = express();
   app.disable('x-powered-by');
+
+  // Request correlation, tracing, and structured logging middleware
+  app.use(requestCorrelationMiddleware);
+
+  // Configurable Reverse Proxy Hop Trust
+  if (config.trustProxyHops > 0) {
+    app.set('trust proxy', config.trustProxyHops);
+  } else {
+    app.set('trust proxy', false);
+  }
 
   // Hardened Security Headers
   app.use((req, res, next) => {
@@ -27,19 +49,35 @@ export function createApp(): Express {
     next();
   });
 
-  // Controlled CORS Policy
+  // Strict Origin-Allowlist CORS Policy
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (origin) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader(
-        'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, X-Tenant-Id, X-Device-Token, X-Idempotency-Key, X-Webhook-Signature'
-      );
-      res.setHeader('Access-Control-Max-Age', '86400');
+    const allowedOrigins = config.cors.allowedOrigins;
+
+    if (origin && typeof origin === 'string') {
+      if (allowedOrigins.includes(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          'Content-Type, Authorization, X-Tenant-Id, X-Device-Token, X-Idempotency-Key, X-Webhook-Signature, X-Request-Id'
+        );
+        res.setHeader('Access-Control-Expose-Headers', 'X-Request-Id');
+        res.setHeader('Access-Control-Max-Age', '86400');
+      }
     }
+
     if (req.method === 'OPTIONS') {
+      if (origin && typeof origin === 'string' && !allowedOrigins.includes(origin)) {
+        res.status(403).json({
+          error: {
+            code: 'CORS_ORIGIN_NOT_ALLOWED',
+            message: 'Cross-origin request from this origin is not permitted.',
+          },
+        });
+        return;
+      }
       res.status(204).end();
       return;
     }
@@ -56,7 +94,7 @@ export function createApp(): Express {
     })
   );
 
-  // Health check endpoint
+  // Liveness check endpoint (process responsiveness & policy flags)
   app.get('/health', (req: Request, res: Response) => {
     res.json({
       status: 'UP',
@@ -72,6 +110,36 @@ export function createApp(): Express {
     });
   });
 
+  // Dedicated Database Readiness Endpoint (/ready)
+  app.get('/ready', async (_req: Request, res: Response) => {
+    try {
+      // Bounded connectivity check with 2000ms timeout
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('DATABASE_CONNECTION_TIMEOUT')), 2000)
+      );
+      await Promise.race([
+        runtimePool.query('SELECT 1'),
+        timeoutPromise,
+      ]);
+
+      res.status(200).json({
+        status: 'READY',
+        timestamp: new Date().toISOString(),
+        database: 'CONNECTED',
+      });
+    } catch {
+      res.status(503).json({
+        status: 'NOT_READY',
+        timestamp: new Date().toISOString(),
+        database: 'UNAVAILABLE',
+        error: {
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'The database service is temporarily unavailable.',
+        },
+      });
+    }
+  });
+
   // API v1 Versioned Routes
   app.use('/api/v1/auth', authRoutes);
   app.use('/api/v1', discoveryRoutes);
@@ -80,8 +148,20 @@ export function createApp(): Express {
   app.use('/api/v1/accounting', accountingRoutes);
   app.use('/api/v1/telemetry', telemetryRoutes);
   app.use('/api/v1/citizen/tracking', citizenTrackingRoutes);
+  app.use('/api/v1/authority/tracking', authorityTrackingRoutes);
+  app.use('/api/v1/tracking/fleet', authorityTrackingRoutes);
   app.use('/api/v1/payments', paymentRoutes);
   app.use('/api/v1/webhooks', webhookRoutes);
+  app.use('/api/v1/billing', billingRoutes);
+  app.use('/api/v1/driver', driverRoutes);
+  app.use('/api/v1/driver/stops', stopLoggingRoutes);
+  app.use('/api/v1/driver-stops', stopLoggingRoutes);
+  app.use('/api/v1/complaints', complaintRoutes);
+  app.use('/api/v1/schedules', scheduleRoutes);
+  app.use('/api/v1/drivers', driverWorkforceRoutes);
+  app.use('/api/v1/reference', referenceRoutes);
+  app.use('/api/v1/compliance/evidence', complianceEvidenceRoutes);
+  app.use('/api/v1/compliance', complianceWorkflowRoutes);
 
   // Centralized Error Handling Middleware
   app.use(errorHandler);

@@ -1,10 +1,18 @@
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { app } from '../src/app';
 import { AuthService } from '../src/services/auth.service';
+import { startPostgresTestServer, stopPostgresTestServer } from './helpers/postgres-test-server';
 
 describe('API Integration & Authorization Endpoints', () => {
+  before(async () => {
+    await startPostgresTestServer();
+  });
+
+  after(async () => {
+    await stopPostgresTestServer();
+  });
   it('GET /health returns 200 and unconfirmed policy statuses', async () => {
     const res = await request(app).get('/health');
     assert.equal(res.status, 200);

@@ -389,7 +389,7 @@ describe('Phase 6: Payments Foundation & Ledger Integration Tests', () => {
         // 3. Double-entry Journal Entry posted (Debit 1030, Credit 1040)
         const { rows: jeRows } = await txClient.query(
           `SELECT id, entry_number, status, business_event_type, business_event_id
-           FROM journal_entries 
+           FROM journal_entries
            WHERE tenant_id = $1 AND business_event_id = $2`,
           [vhmcTenantId, paymentTxId]
         );
@@ -483,7 +483,7 @@ describe('Phase 6: Payments Foundation & Ledger Integration Tests', () => {
             `INSERT INTO bills (
               tenant_id, property_id, citizen_user_id, bill_number, billing_period_start, billing_period_end,
               amount_due_minor_units, amount_paid_minor_units, status, due_date, is_demo
-             ) VALUES ($1, $2, $3, 'BILL-VHMC-ANOMALY-01', '2026-04-01', '2026-04-30', 10000, 0, 'UNPAID', '2026-05-15', TRUE)
+             ) VALUES ($1, $2, $3, 'BILL-VHMC-ANOMALY-01', '2026-05-01', '2026-05-31', 10000, 0, 'UNPAID', '2026-06-15', TRUE)
              RETURNING id`,
             [vhmcTenantId, pRows[0].id, citizenUserId]
           );
@@ -583,7 +583,7 @@ describe('Phase 6: Payments Foundation & Ledger Integration Tests', () => {
             `INSERT INTO bills (
               tenant_id, property_id, citizen_user_id, bill_number, billing_period_start, billing_period_end,
               amount_due_minor_units, amount_paid_minor_units, status, due_date, is_demo
-             ) VALUES ($1, $2, $3, 'BILL-VHMC-REFUND-01', '2026-04-01', '2026-04-30', 18000, 18000, 'PAID', '2026-05-15', TRUE)
+             ) VALUES ($1, $2, $3, 'BILL-VHMC-REFUND-01', '2026-06-01', '2026-06-30', 18000, 18000, 'PAID', '2026-07-15', TRUE)
              RETURNING id`,
             [vhmcTenantId, pRows[0].id, citizenUserId]
           );
@@ -692,8 +692,8 @@ describe('Phase 6: Payments Foundation & Ledger Integration Tests', () => {
 
         // 4. A separate compensating reversal journal entry is posted (Debit 1040, Credit 1030)
         const { rows: revJe } = await txClient.query(
-          `SELECT id, status, business_event_type 
-           FROM journal_entries 
+          `SELECT id, status, business_event_type
+           FROM journal_entries
            WHERE tenant_id = $1 AND business_event_type = 'PAYMENT_GATEWAY_REFUND' AND business_event_id = $2`,
           [vhmcTenantId, paymentTxId]
         );

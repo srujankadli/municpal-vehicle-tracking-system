@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthService, VerifiedMembership } from '../../services/auth.service';
+import { recordSecurityAudit } from '../../utils/audit-logger';
 
 declare global {
   namespace Express {
@@ -38,6 +39,16 @@ export async function requireVerifiedTenant(req: Request, res: Response, next: N
     req.tenant = verifiedMembership;
     next();
   } catch (err: any) {
+    recordSecurityAudit({
+      event: 'TENANT_BOUNDARY_VIOLATION',
+      requestId: req.id,
+      userId: req.user.userId,
+      tenantId: requestedTenantId,
+      ip: req.ip,
+      method: req.method,
+      path: req.path,
+      reason: err.message,
+    });
     res.status(403).json({
       error: {
         code: 'FORBIDDEN_TENANT_ACCESS',

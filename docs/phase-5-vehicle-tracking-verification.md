@@ -1,10 +1,10 @@
 # Phase 5 Verification Report — Secure Vehicle Tracking & Telemetry Ingestion
 
-**Project:** Smart Municipal Waste Management Platform  
-**Workspace:** `D:\project`  
-**Phase Status:** Phase 5 Implemented, Audited & Formally Verified Against PostgreSQL 18.4  
-**Date:** October 18, 2026  
-**Document Version:** 1.0.0  
+**Project:** Smart Municipal Waste Management Platform
+**Workspace:** `D:\project`
+**Phase Status:** Phase 5 Implemented, Audited & Formally Verified Against PostgreSQL 18.4
+**Date:** October 18, 2026
+**Document Version:** 1.0.0
 
 ---
 
@@ -208,6 +208,25 @@ The API response exposes strictly necessary operational data:
 }
 ```
 **Omitted Fields:** Device serials, key prefixes, token hashes, driver PII (`driver_user_id`), internal database IDs, and telemetry breadcrumb history are strictly withheld from citizen responses.
+
+### 6.2 Authority-Only Vehicle Tracking & Driver Access Prohibition
+
+To safeguard operational security and prevent unauthorized fleet surveillance, strict role-based vehicle tracking permissions are enforced across backend APIs and frontend consoles:
+
+#### Role Permissions Matrix
+
+| Platform Role | Fleet Dashboard Access | Direct Authority API (`/api/v1/authority/tracking`) | Citizen Tracking (`/api/v1/citizen/tracking`) | GPS Telemetry Ingestion (`/api/v1/telemetry/ingest`) | Permitted Operations |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`MUNICIPAL_ADMIN`** | ✅ Permitted | ✅ Permitted (`200 OK`) | ❌ Forbidden (`403 AUTH_CITIZEN_ONLY_ENDPOINT`) | ❌ N/A (Requires Device Token) | View and monitor all authorized municipal waste collection vehicles, shifts, drivers, and real-time freshness in verified municipality. |
+| **`FIELD_SUPERVISOR`** | ✅ Permitted | ✅ Permitted (`200 OK`) | ❌ Forbidden (`403 AUTH_CITIZEN_ONLY_ENDPOINT`) | ❌ N/A (Requires Device Token) | Operational fleet monitoring, ward/locality route filtering, vehicle operational status inspection in verified municipality. |
+| **`COLLECTION_STAFF` (Driver)** | ⛔ **Strictly Prohibited** | ⛔ **Forbidden (`403 AUTH_AUTHORITY_TRACKING_FORBIDDEN`)** | ❌ **Forbidden (`403 AUTH_CITIZEN_ONLY_ENDPOINT`)** | ✅ **Permitted ONLY via `X-Device-Token`** | Drivers cannot monitor fleet or view other vehicles. Can ONLY transmit telemetry for their assigned vehicle via bound device hardware credentials. |
+| **`CITIZEN`** | ❌ Forbidden | ❌ **Forbidden (`403 AUTH_AUTHORITY_TRACKING_FORBIDDEN`)** | ✅ **Permitted (`200 OK`)** | ❌ N/A | Strictly limited to active collection trucks assigned to their registered property localities. Full fleet withheld. |
+
+#### Backend & Frontend Defenses Against Bypass:
+1. **Server-Side Role Enforcement:** `requireAuthorityTrackingRole` middleware rejects `COLLECTION_STAFF`, `DRIVER`, and `CITIZEN` roles with HTTP 403 `AUTH_AUTHORITY_TRACKING_FORBIDDEN`. Direct API calls cannot bypass restrictions.
+2. **PostgreSQL RLS & Tenant Isolation:** Every authority query executes inside `withTenantTransaction(tenantId)`, setting `app.current_tenant_id` to guarantee cross-tenant vehicle isolation under database row-level security.
+3. **Frontend Navigation Guard:** `Navbar.tsx` and `AdminOverview.tsx` conditionally render fleet tracking navigation items strictly for verified authority roles. Drivers are never presented with tracking dashboard links, and unauthorized tab access renders an explicit HTTP 403 Access Denied security alert.
+4. **Anti-Spoofing Device Ingestion:** Telemetry transmission requires valid `X-Device-Token` headers verified against salted SHA-256 hashes in `tracking_devices`. Client Bearer tokens cannot be used to submit arbitrary GPS coordinates.
 
 ---
 

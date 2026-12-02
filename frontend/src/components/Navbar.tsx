@@ -19,7 +19,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, theme, 
           <button
             type="button"
             className="navbar-brand"
-            onClick={() => onSelectTab(isAuthenticated ? (activeRole === 'CITIZEN' ? 'citizen-dashboard' : 'admin-overview') : 'discovery')}
+            onClick={() => onSelectTab(isAuthenticated ? (activeRole === 'CITIZEN' ? 'citizen-dashboard' : (activeRole === 'COLLECTION_STAFF' || activeRole === 'DRIVER' ? 'driver-portal' : 'admin-overview')) : 'discovery')}
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
           >
             <div className="navbar-brand-emblem">🚛</div>
@@ -48,10 +48,35 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, theme, 
                   <li>
                     <button
                       type="button"
+                      className={`nav-link ${currentTab === 'bengaluru-reference' ? 'active' : ''}`}
+                      onClick={() => onSelectTab('bengaluru-reference')}
+                    >
+                      🗺️ Bengaluru Central Wards
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
                       className={`nav-link ${currentTab === 'login' ? 'active' : ''}`}
                       onClick={() => onSelectTab('login')}
                     >
                       🔐 Sign In
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      className={`nav-link ${currentTab === 'register' ? 'active' : ''}`}
+                      onClick={() => onSelectTab('register')}
+                      style={{
+                        backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                        border: '1px solid #10b981',
+                        color: '#10b981',
+                        fontWeight: 700,
+                        borderRadius: '6px',
+                      }}
+                    >
+                      📝 Register Property (Compulsory)
                     </button>
                   </li>
                 </>
@@ -104,10 +129,44 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, theme, 
                       📍 Live Tracking
                     </button>
                   </li>
+                  <li>
+                    <button
+                      type="button"
+                      className={`nav-link ${currentTab === 'citizen-timetable' ? 'active' : ''}`}
+                      onClick={() => onSelectTab('citizen-timetable')}
+                    >
+                      📅 Timetable
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      className={`nav-link ${currentTab === 'citizen-complaints' ? 'active' : ''}`}
+                      onClick={() => onSelectTab('citizen-complaints')}
+                    >
+                      📢 Grievances
+                    </button>
+                  </li>
                 </>
               )}
 
-              {isAuthenticated && activeRole !== 'CITIZEN' && (
+              {/* Driver & Collection Staff Navigation */}
+              {isAuthenticated && (activeRole === 'COLLECTION_STAFF' || activeRole === 'DRIVER') && (
+                <>
+                  <li>
+                    <button
+                      type="button"
+                      className={`nav-link ${currentTab === 'driver-portal' ? 'active' : ''}`}
+                      onClick={() => onSelectTab('driver-portal')}
+                    >
+                      🚛 My Collections & Accounts
+                    </button>
+                  </li>
+                </>
+              )}
+
+              {/* Municipal Authority Navigation */}
+              {isAuthenticated && activeRole !== 'CITIZEN' && activeRole !== 'COLLECTION_STAFF' && activeRole !== 'DRIVER' && (
                 <>
                   <li>
                     <button
@@ -118,6 +177,61 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, theme, 
                       🏛️ Admin Overview
                     </button>
                   </li>
+                  {['MUNICIPAL_ADMIN', 'FIELD_SUPERVISOR', 'SUPERVISOR', 'SUPER_ADMIN'].includes(activeRole || '') && (
+                    <li>
+                      <button
+                        type="button"
+                        className={`nav-link ${currentTab === 'admin-tracking' ? 'active' : ''}`}
+                        onClick={() => onSelectTab('admin-tracking')}
+                      >
+                        🚛 Fleet Tracking
+                      </button>
+                    </li>
+                  )}
+                  {['MUNICIPAL_ADMIN', 'FIELD_SUPERVISOR', 'SUPERVISOR', 'SUPER_ADMIN'].includes(activeRole || '') && (
+                    <li>
+                      <button
+                        type="button"
+                        className={`nav-link ${currentTab === 'admin-complaints' ? 'active' : ''}`}
+                        onClick={() => onSelectTab('admin-complaints')}
+                      >
+                        📢 Grievances
+                      </button>
+                    </li>
+                  )}
+                  {['MUNICIPAL_ADMIN', 'FIELD_SUPERVISOR', 'SUPERVISOR', 'SUPER_ADMIN', 'OFFICER'].includes(activeRole || '') && (
+                    <li>
+                      <button
+                        type="button"
+                        className={`nav-link ${currentTab === 'admin-schedules' ? 'active' : ''}`}
+                        onClick={() => onSelectTab('admin-schedules')}
+                      >
+                        📅 Schedules
+                      </button>
+                    </li>
+                  )}
+                  {['MUNICIPAL_ADMIN', 'FIELD_SUPERVISOR', 'SUPERVISOR', 'SUPER_ADMIN', 'OFFICER'].includes(activeRole || '') && (
+                    <li>
+                      <button
+                        type="button"
+                        className={`nav-link ${currentTab === 'admin-stop-reviews' ? 'active' : ''}`}
+                        onClick={() => onSelectTab('admin-stop-reviews')}
+                      >
+                        📋 Stop Audit
+                      </button>
+                    </li>
+                  )}
+                  {['MUNICIPAL_ADMIN', 'FIELD_SUPERVISOR', 'SUPERVISOR', 'SUPER_ADMIN', 'OFFICER'].includes(activeRole || '') && (
+                    <li>
+                      <button
+                        type="button"
+                        className={`nav-link ${currentTab === 'admin-drivers' ? 'active' : ''}`}
+                        onClick={() => onSelectTab('admin-drivers')}
+                      >
+                        👷 Drivers
+                      </button>
+                    </li>
+                  )}
                   <li>
                     <button
                       type="button"
@@ -127,7 +241,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, theme, 
                       🏢 Properties & Rates
                     </button>
                   </li>
-                  {activeRole === 'MUNICIPAL_ADMIN' && (
+                  {['MUNICIPAL_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'].includes(activeRole || '') && (
                     <li>
                       <button
                         type="button"
@@ -148,6 +262,19 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, theme, 
                     </button>
                   </li>
                 </>
+              )}
+
+              {isAuthenticated && (
+                <li>
+                  <button
+                    type="button"
+                    className={`nav-link ${currentTab === 'bengaluru-reference' ? 'active' : ''}`}
+                    onClick={() => onSelectTab('bengaluru-reference')}
+                    title="Bengaluru Central City Corporation Gazetted Reference Boundaries"
+                  >
+                    🏛️ Bengaluru Wards
+                  </button>
+                </li>
               )}
             </ul>
           </nav>

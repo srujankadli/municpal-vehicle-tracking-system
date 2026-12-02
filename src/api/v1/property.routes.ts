@@ -83,4 +83,138 @@ router.get('/rates', async (req: Request, res: Response, next: NextFunction): Pr
   }
 });
 
+/**
+ * GET /api/v1/properties/:id
+ * Retrieve detailed property information with associated billing history.
+ * - Citizens: strictly limited to properties they own.
+ * - Staff: authorized within their tenant scope.
+ */
+router.get('/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const propertyId = String(req.params.id);
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(propertyId)) {
+      res.status(400).json({
+        error: {
+          code: 'INVALID_PROPERTY_ID',
+          message: 'Property ID must be a valid UUID.',
+        },
+      });
+      return;
+    }
+
+    const detail = await PropertyService.getPropertyDetail(
+      req.tenant!.tenantId,
+      propertyId,
+      req.user!.userId,
+      req.tenant!.roleName
+    );
+
+    res.json({
+      status: 'SUCCESS',
+      data: detail,
+    });
+  } catch (err: any) {
+    if (err.message && err.message.startsWith('AUTH_FORBIDDEN_PROPERTY_OWNERSHIP')) {
+      res.status(403).json({
+        error: {
+          code: 'AUTH_FORBIDDEN_PROPERTY_OWNERSHIP',
+          message: err.message,
+        },
+      });
+      return;
+    }
+    if (err.message && err.message.startsWith('PROPERTY_NOT_FOUND')) {
+      res.status(404).json({
+        error: {
+          code: 'PROPERTY_NOT_FOUND',
+          message: err.message,
+        },
+      });
+      return;
+    }
+    next(err);
+  }
+});
+
+/**
+ * PATCH /api/v1/properties/:id/status
+ * Updates property activation status (Audited deactivation or reactivation).
+ * - Citizens: can only deactivate/reactivate their own properties.
+ * - Municipal staff: authorized to manage properties within their tenant.
+ * - Never deletes historical records, bills, payments, or complaints.
+ */
+router.patch('/:id/status', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const propertyId = String(req.params.id);
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(propertyId)) {
+      res.status(400).json({
+        error: {
+          code: 'INVALID_PROPERTY_ID',
+          message: 'Property ID must be a valid UUID.',
+        },
+      });
+      return;
+    }
+
+    const { isActive, reason } = req.body;
+    if (typeof isActive !== 'boolean') {
+      res.status(400).json({
+        error: {
+          code: 'INVALID_INPUT',
+          message: 'isActive must be a boolean (true or false).',
+        },
+      });
+      return;
+    }
+
+    const updated = await PropertyService.updatePropertyStatus(
+      req.tenant!.tenantId,
+      propertyId,
+      isActive,
+      req.user!.userId,
+      req.tenant!.roleName,
+      reason
+    );
+
+    res.json({
+      status: 'SUCCESS',
+      message: isActive
+        ? `Property ${updated.property_identifier} reactivated successfully.`
+        : `Property ${updated.property_identifier} deactivated successfully. Historical bills and records are preserved.`,
+      data: updated,
+    });
+  } catch (err: any) {
+    if (err.message && err.message.startsWith('AUTH_FORBIDDEN_PROPERTY_OWNERSHIP')) {
+      res.status(403).json({
+        error: {
+          code: 'AUTH_FORBIDDEN_PROPERTY_OWNERSHIP',
+          message: err.message,
+        },
+      });
+      return;
+    }
+    if (err.message && err.message.startsWith('AUTH_FORBIDDEN_ROLE')) {
+      res.status(403).json({
+        error: {
+          code: 'AUTH_FORBIDDEN_ROLE',
+          message: err.message,
+        },
+      });
+      return;
+    }
+    if (err.message && err.message.startsWith('PROPERTY_NOT_FOUND')) {
+      res.status(404).json({
+        error: {
+          code: 'PROPERTY_NOT_FOUND',
+          message: err.message,
+        },
+      });
+      return;
+    }
+    next(err);
+  }
+});
+
 export default router;

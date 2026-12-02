@@ -1,6 +1,7 @@
 export type FreshnessStatus = 'CURRENT' | 'STALE' | 'UNAVAILABLE';
 export type ShiftStatus = 'PLANNED' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 export type DeviceCredentialStatus = 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
+export type TelemetrySourceType = 'SIMULATION' | 'PHYSICAL_DEVICE';
 export type TelemetryValidationStatus =
   | 'ACCEPTED'
   | 'REJECTED_OUT_OF_BOUNDS'
@@ -15,6 +16,7 @@ export interface TelemetryIngestPayload {
   heading_degrees?: number;
   recorded_at: string;
   vehicle_id?: string;
+  source_type?: TelemetrySourceType;
 }
 
 export interface AuthenticatedDevice {
@@ -43,5 +45,36 @@ export interface CitizenTrackingSnapshot {
   last_recorded_at: string;
   shift_status: ShiftStatus;
   is_demo: boolean;
+  source_type: TelemetrySourceType;
+  simulation_notice?: string;
+}
+
+export interface AuthorityVehicleSnapshot {
+  vehicle_id: string;
+  registration_number: string;
+  vehicle_label: string;
+  vehicle_type: string;
+  capacity_metric_tonnes: number;
+  operational_status: string;
+  is_active: boolean;
+  shift_id: string | null;
+  shift_status: ShiftStatus | null;
+  shift_date: string | null;
+  locality_id: string | null;
+  locality_name: string | null;
+  ward_id: string | null;
+  ward_number: string | null;
+  ward_name: string | null;
+  driver_user_id: string | null;
+  driver_name: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  speed_kmh: number | null;
+  heading_degrees: number | null;
+  freshness: FreshnessStatus;
+  elapsed_seconds: number;
+  last_recorded_at: string | null;
+  is_demo: boolean;
+  source_type: TelemetrySourceType;
   simulation_notice?: string;
 }

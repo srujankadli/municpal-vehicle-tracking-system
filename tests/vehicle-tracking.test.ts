@@ -399,8 +399,8 @@ describe('Phase 5: Secure Vehicle Tracking & Telemetry Ingestion Tests', () => {
 
         await withTenantTransaction(vhmcTenantId, async (txClient) => {
           const { rows: locRows } = await txClient.query("SELECT id, locality_name FROM localities WHERE tenant_id = $1", [vhmcTenantId]);
-          pineGroveLocalityId = locRows.find((r) => r.locality_name.includes('Pine Grove'))!.id;
-          cedarHeightsLocalityId = locRows.find((r) => r.locality_name.includes('Cedar Heights'))!.id;
+          pineGroveLocalityId = locRows.find((r) => r.locality_name.includes('Pine Grove') || r.locality_name.includes('Kasturi Nagar'))!.id;
+          cedarHeightsLocalityId = locRows.find((r) => r.locality_name.includes('Cedar Heights') || r.locality_name.includes('Doctors Colony'))!.id;
 
           const { rows: vRows } = await txClient.query("SELECT id, registration_number FROM vehicles WHERE tenant_id = $1", [vhmcTenantId]);
           vhmcTruck1Id = vRows.find((r) => r.registration_number === 'MH-12-VH-2026-01')!.id;

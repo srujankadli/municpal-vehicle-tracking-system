@@ -4,6 +4,8 @@ import { config } from '../config';
 let _runtimePool: Pool | null = null;
 let _migrationPool: Pool | null = null;
 let _adminPool: Pool | null = null;
+let _referencePool: Pool | null = null;
+let _compliancePool: Pool | null = null;
 
 export function getRuntimePool(): Pool {
   if (!_runtimePool) {
@@ -52,6 +54,46 @@ export function getAdminPool(): Pool {
   return _adminPool;
 }
 
+export function getReferencePool(): Pool {
+  if (!_referencePool) {
+    _referencePool = new Pool({
+      host: config.database.host,
+      port: config.database.port,
+      database: config.database.referenceName,
+      user: config.database.roles.runtime.user,
+      password: config.database.roles.runtime.password,
+      max: 5,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 5000,
+    });
+    _referencePool.on('error', (err) => {
+      // Secure logging: never expose passwords or connection strings
+      console.error('[DATABASE_REFERENCE_POOL_ERROR] Unexpected idle client error on reference pool:', err.message);
+    });
+  }
+  return _referencePool;
+}
+
+export function getCompliancePool(): Pool {
+  if (!_compliancePool) {
+    _compliancePool = new Pool({
+      host: config.database.host,
+      port: config.database.port,
+      database: config.database.complianceName,
+      user: config.database.roles.runtime.user,
+      password: config.database.roles.runtime.password,
+      max: 10,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 5000,
+    });
+    _compliancePool.on('error', (err) => {
+      // Secure logging: never expose passwords or connection strings
+      console.error('[DATABASE_COMPLIANCE_POOL_ERROR] Unexpected idle client error on compliance pool:', err.message);
+    });
+  }
+  return _compliancePool;
+}
+
 export async function resetPools(): Promise<void> {
   const promises: Promise<void>[] = [];
   if (_runtimePool) {
@@ -66,15 +108,30 @@ export async function resetPools(): Promise<void> {
     promises.push(_adminPool.end());
     _adminPool = null;
   }
+  if (_referencePool) {
+    promises.push(_referencePool.end().catch(() => {}));
+    _referencePool = null;
+  }
+  if (_compliancePool) {
+    promises.push(_compliancePool.end().catch(() => {}));
+    _compliancePool = null;
+  }
   await Promise.all(promises);
 }
 
 // Primary connection pool configured for unprivileged runtime role (waste_app_user)
 export const runtimePool = new Proxy({} as Pool, {
   get(target, prop) {
+    if ((target as any)[prop] !== undefined) {
+      return (target as any)[prop];
+    }
     const p = getRuntimePool();
     const val = (p as any)[prop];
     return typeof val === 'function' ? val.bind(p) : val;
+  },
+  set(target, prop, value) {
+    (target as any)[prop] = value;
+    return true;
   },
 });
 
@@ -96,6 +153,38 @@ export const adminPool = new Proxy({} as Pool, {
   },
 });
 
+// Dedicated reference pool configured for read-only municipal boundaries (waste_management_utf8)
+export const referencePool = new Proxy({} as Pool, {
+  get(target, prop) {
+    if ((target as any)[prop] !== undefined) {
+      return (target as any)[prop];
+    }
+    const p = getReferencePool();
+    const val = (p as any)[prop];
+    return typeof val === 'function' ? val.bind(p) : val;
+  },
+  set(target, prop, value) {
+    (target as any)[prop] = value;
+    return true;
+  },
+});
+
+// Dedicated compliance pool configured for operational compliance and evidence (waste_operational_utf8)
+export const compliancePool = new Proxy({} as Pool, {
+  get(target, prop) {
+    if ((target as any)[prop] !== undefined) {
+      return (target as any)[prop];
+    }
+    const p = getCompliancePool();
+    const val = (p as any)[prop];
+    return typeof val === 'function' ? val.bind(p) : val;
+  },
+  set(target, prop, value) {
+    (target as any)[prop] = value;
+    return true;
+  },
+});
+
 /**
  * Execute a query with tenant context inside a dedicated transaction.
  * Strictly sets transaction-local context (`set_config('app.current_tenant_id', $1, true)`)
@@ -111,9 +200,9 @@ export async function withTenantTransaction<T>(
     await client.query('BEGIN');
     // Set transaction-local tenant context (is_local = true)
     await client.query(`SELECT set_config('app.current_tenant_id', $1, true)`, [tenantId]);
-    
+
     const result = await fn(client);
-    
+
     await client.query('COMMIT');
     return result;
   } catch (err) {
@@ -137,4 +226,36 @@ export async function query<R extends QueryResultRow = any>(
   pool: Pool = runtimePool
 ): Promise<QueryResult<R>> {
   return pool.query<R>(text, params);
+}
+
+/**
+ * Execute a query with tenant context inside a dedicated transaction in the compliance database (waste_operational_utf8).
+ * Sets transaction-local tenant, user, and role context to enforce RLS policies strictly.
+ */
+export async function withComplianceTransaction<T>(
+  tenantId: string,
+  fn: (client: PoolClient) => Promise<T>,
+  userContext?: { userId: string; roleName: string }
+): Promise<T> {
+  const client = await compliancePool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT set_config('app.current_tenant_id', $1, true)`, [tenantId]);
+    if (userContext) {
+      await client.query(`SELECT set_config('app.current_user_id', $1, true)`, [userContext.userId]);
+      await client.query(`SELECT set_config('app.current_user_role', $1, true)`, [userContext.roleName]);
+    }
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Ignore rollback errors
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
 }

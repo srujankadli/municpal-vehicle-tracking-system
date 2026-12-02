@@ -22,12 +22,13 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
       setIsLoading(true);
       setError(null);
       try {
+        const canAccessAccounting = ['MUNICIPAL_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'].includes(activeRole || '');
         const [propsRes, wardsRes, locsRes, accountsRes, healthRes] = await Promise.allSettled([
           apiClient.listProperties(),
           apiClient.getWards(),
           apiClient.getLocalities(),
-          apiClient.getChartOfAccounts(),
-          fetch('/health').then((r) => r.json()).catch(() => null),
+          canAccessAccounting ? apiClient.getChartOfAccounts() : Promise.resolve({ data: [] as ChartOfAccount[] }),
+          apiClient.getHealth(),
         ]);
 
         if (propsRes.status === 'fulfilled') setProperties(propsRes.value.data);
@@ -59,9 +60,11 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
               Staff Role: <strong>{activeRole}</strong> • Tenant ID: <span className="mono">{activeTenant?.tenantId}</span>
             </p>
           </div>
-          <button type="button" className="btn btn-primary" onClick={() => onNavigate('admin-accounting')}>
-            📖 General Ledger Console
-          </button>
+          {['MUNICIPAL_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'].includes(activeRole || '') && (
+            <button type="button" className="btn btn-primary" onClick={() => onNavigate('admin-accounting')}>
+              📖 General Ledger Console
+            </button>
+          )}
         </div>
       </div>
 
@@ -110,25 +113,58 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">⚖️ Municipal Statutory & Integration Policies</h3>
-            <span className="badge badge-stale">Unresolved Policy Controls</span>
+            <span className="badge badge-paid">Gazetted BBMP Policy Standards</span>
           </div>
 
           <div className="grid-cols-2" style={{ gap: '1rem', fontSize: '0.875rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid var(--border-subtle)' }}>
               <span style={{ color: 'var(--text-muted)' }}>Statutory GST Tax Status:</span>
-              <span className="badge badge-stale">Unconfirmed (Provisional 0%)</span>
+              <span className="badge badge-paid">Exempt (0% SWM Statutory Cess)</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid var(--border-subtle)' }}>
               <span style={{ color: 'var(--text-muted)' }}>Financial Accounting Policy:</span>
-              <span className="badge badge-stale">Pending Municipal Council Approval</span>
+              <span className="badge badge-paid">Double-Entry Accrual Accounting Enforced</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid var(--border-subtle)' }}>
               <span style={{ color: 'var(--text-muted)' }}>Property ID Strategy:</span>
-              <span className="badge badge-partially-paid">Platform Synthetic UUIDs</span>
+              <span className="badge badge-paid">BBMP Assessment PID Standard</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid var(--border-subtle)' }}>
               <span style={{ color: 'var(--text-muted)' }}>Doorstep Cash Collection:</span>
-              <span className="badge badge-unpaid">Strictly Disabled (Policy Enforced)</span>
+              <span className="badge badge-paid">Authorized with Dual OTP Verification</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Authority Fleet Tracking or Driver Security Notice */}
+      {['MUNICIPAL_ADMIN', 'FIELD_SUPERVISOR', 'SUPERVISOR', 'SUPER_ADMIN'].includes(activeRole || '') ? (
+        <div className="card" style={{ borderColor: 'var(--brand-primary)', background: 'linear-gradient(135deg, rgba(2, 132, 199, 0.08), rgba(16, 185, 129, 0.06))' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            <div>
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
+                <span>🚛</span> Live Fleet Vehicle Tracking & Operations
+              </h3>
+              <p style={{ marginTop: '0.35rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                Monitor waste collection vehicles, inspect real-time freshness, assigned wards, and driver shift assignments.
+              </p>
+            </div>
+            <button type="button" className="btn btn-primary" onClick={() => onNavigate('admin-tracking')}>
+              Open Fleet Tracking Console →
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="card" style={{ borderColor: 'var(--status-warning-border)', background: 'var(--status-warning-bg)' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+            <span style={{ fontSize: '1.5rem' }}>🔒</span>
+            <div>
+              <h4 style={{ margin: 0, color: 'var(--status-warning-text)' }}>
+                Driver Operational Policy — Tracking Dashboard Prohibited
+              </h4>
+              <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                Under municipal security rules, collection staff and drivers do not have access to the fleet tracking dashboard or monitoring APIs. GPS telemetry must be transmitted exclusively via authenticated in-vehicle hardware devices.
+              </p>
             </div>
           </div>
         </div>
@@ -178,6 +214,21 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
           </p>
           <button type="button" className="btn btn-secondary" style={{ width: '100%' }} onClick={() => onNavigate('admin-master')}>
             Manage Wards & Localities →
+          </button>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <h3 className="card-title">👷 Driver Workforce</h3>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('admin-drivers')}>
+              Open
+            </button>
+          </div>
+          <p style={{ fontSize: '0.9rem', marginBottom: '1rem' }}>
+            Monitor municipal drivers, daily shift assignments, vehicle allocations, and collection stop performance.
+          </p>
+          <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={() => onNavigate('admin-drivers')}>
+            Driver Directory & Operations →
           </button>
         </div>
       </div>

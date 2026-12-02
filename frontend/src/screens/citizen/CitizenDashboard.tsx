@@ -3,9 +3,15 @@ import { useAuth } from '../../context/AuthContext';
 import { apiClient } from '../../api/client';
 import type { Bill, Property, CitizenTrackingSnapshot } from '../../types/api.types';
 import { formatPaise } from '../../utils/formatters';
+import { getCurrentBillingPeriod, getBillingPeriodDates } from '../../utils/billing-calendar';
+
+export interface NavigationParams {
+  billingPeriod?: string;
+  billIdToPay?: string;
+}
 
 interface CitizenDashboardProps {
-  onNavigate: (tab: string) => void;
+  onNavigate: (tab: string, params?: NavigationParams) => void;
 }
 
 export const CitizenDashboard: React.FC<CitizenDashboardProps> = ({ onNavigate }) => {
@@ -16,6 +22,9 @@ export const CitizenDashboard: React.FC<CitizenDashboardProps> = ({ onNavigate }
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  const currentPeriod = getCurrentBillingPeriod();
+  const currentPeriodDates = getBillingPeriodDates(currentPeriod);
+
   useEffect(() => {
     const loadDashboardData = async () => {
       setIsLoading(true);
@@ -23,7 +32,7 @@ export const CitizenDashboard: React.FC<CitizenDashboardProps> = ({ onNavigate }
       try {
         const [propsRes, billsRes, trackingRes] = await Promise.allSettled([
           apiClient.listProperties(),
-          apiClient.listCitizenBills(),
+          apiClient.listCitizenBills({ billingPeriod: 'ALL' }),
           apiClient.getCitizenTracking(),
         ]);
 
@@ -46,6 +55,24 @@ export const CitizenDashboard: React.FC<CitizenDashboardProps> = ({ onNavigate }
     loadDashboardData();
   }, [activeTenant]);
 
+  // Categorize bills into active cycle vs prior period arrears
+  const currentPeriodBills = bills.filter((b) => b.billing_period === currentPeriod);
+  const currentPeriodUnpaid = currentPeriodBills.filter((b) => b.status === 'UNPAID' || b.status === 'PARTIALLY_PAID');
+  const currentPeriodDuePaise = currentPeriodUnpaid.reduce((acc, b) => {
+    const due = parseInt(b.amount_due_minor_units || '0', 10);
+    const paid = parseInt(b.amount_paid_minor_units || '0', 10);
+    return acc + Math.max(0, due - paid);
+  }, 0);
+
+  const priorArrearBills = bills.filter(
+    (b) => b.billing_period !== currentPeriod && (b.status === 'UNPAID' || b.status === 'PARTIALLY_PAID')
+  );
+  const priorArrearPaise = priorArrearBills.reduce((acc, b) => {
+    const due = parseInt(b.amount_due_minor_units || '0', 10);
+    const paid = parseInt(b.amount_paid_minor_units || '0', 10);
+    return acc + Math.max(0, due - paid);
+  }, 0);
+
   const unpaidBills = bills.filter((b) => b.status === 'UNPAID' || b.status === 'PARTIALLY_PAID');
   const totalDuePaise = unpaidBills.reduce((acc, b) => {
     const due = parseInt(b.amount_due_minor_units || '0', 10);
@@ -61,15 +88,27 @@ export const CitizenDashboard: React.FC<CitizenDashboardProps> = ({ onNavigate }
       <div className="card" style={{ background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(2, 132, 199, 0.08))' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
-            <div className="badge badge-paid" style={{ marginBottom: '0.5rem' }}>
-              Citizen Self-Service Portal
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.5rem' }}>
+              <div className="badge badge-paid">Citizen Self-Service Portal</div>
+              <div className="badge badge-partially-paid">
+                Active Cycle: {currentPeriodDates.periodLabel} ({currentPeriod})
+              </div>
             </div>
             <h2>Welcome back, {user?.fullName}</h2>
             <p style={{ marginTop: '0.25rem' }}>
               Jurisdiction: <strong>{activeTenant?.tenantName}</strong> • Registered Mobile: <span className="mono">{user?.mobileNumber}</span>
             </p>
           </div>
-          <button type="button" className="btn btn-primary" onClick={() => onNavigate('citizen-bills')}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              const target = unpaidBills[0];
+              onNavigate('citizen-bills', {
+                billingPeriod: target ? target.billing_period : currentPeriod,
+              });
+            }}
+          >
             💳 View & Pay Bills
           </button>
         </div>
@@ -95,7 +134,11 @@ export const CitizenDashboard: React.FC<CitizenDashboardProps> = ({ onNavigate }
           <div className="stat-value" style={{ color: totalDuePaise > 0 ? 'var(--status-danger-text)' : 'var(--brand-primary)' }}>
             {isLoading ? '—' : formatPaise(totalDuePaise)}
           </div>
-          <div className="stat-sub">{unpaidBills.length} pending bill(s)</div>
+          <div className="stat-sub">
+            {priorArrearBills.length > 0 && currentPeriodBills.length === 0
+              ? `${priorArrearBills.length} prior arrear (${priorArrearBills[0].billing_period ? getBillingPeriodDates(priorArrearBills[0].billing_period).periodLabel : 'Prior Cycle'})`
+              : `${unpaidBills.length} pending bill(s)`}
+          </div>
         </div>
 
         <div className="stat-tile">
@@ -135,23 +178,54 @@ export const CitizenDashboard: React.FC<CitizenDashboardProps> = ({ onNavigate }
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">💳 Sanitation Bills</h3>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('citizen-bills')}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onNavigate('citizen-bills', { billingPeriod: 'ALL' })}
+            >
               View All
             </button>
           </div>
-          <p style={{ fontSize: '0.9rem', marginBottom: '1rem' }}>
-            {unpaidBills.length > 0
-              ? `You have ${unpaidBills.length} outstanding assessment bill(s) totaling ${formatPaise(totalDuePaise)}.`
-              : 'All sanitation user charges are up to date! No outstanding dues.'}
-          </p>
+          <div style={{ fontSize: '0.9rem', marginBottom: '1rem', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+            <div>
+              <span style={{ color: 'var(--text-secondary)' }}>Active Cycle ({currentPeriodDates.periodLabel}): </span>
+              <strong>
+                {currentPeriodBills.length > 0
+                  ? `${currentPeriodBills.length} bill(s) • ${formatPaise(currentPeriodDuePaise)} due`
+                  : 'No bill invoiced yet (₹0.00)'}
+              </strong>
+            </div>
+
+            {priorArrearBills.length > 0 && (
+              <div style={{ color: 'var(--status-danger-text)' }}>
+                <span>Prior Arrears: </span>
+                <strong>
+                  {formatPaise(priorArrearPaise)} ({priorArrearBills.length} bill from {priorArrearBills[0].billing_period ? getBillingPeriodDates(priorArrearBills[0].billing_period).periodLabel : 'Prior Cycle'})
+                </strong>
+              </div>
+            )}
+
+            <div style={{ borderTop: '1px solid var(--border-default)', paddingTop: '0.4rem', marginTop: '0.2rem' }}>
+              <span style={{ fontWeight: 600 }}>Total Account Outstanding: </span>
+              <strong style={{ color: totalDuePaise > 0 ? 'var(--status-danger-text)' : 'var(--brand-primary)', fontSize: '1.05rem' }}>
+                {formatPaise(totalDuePaise)}
+              </strong>
+            </div>
+          </div>
           <button
             type="button"
             className="btn btn-primary"
             style={{ width: '100%' }}
-            onClick={() => onNavigate('citizen-bills')}
+            onClick={() => {
+              const target = unpaidBills[0];
+              onNavigate('citizen-bills', {
+                billingPeriod: target ? target.billing_period : 'ALL',
+                billIdToPay: target ? target.id : undefined,
+              });
+            }}
             disabled={unpaidBills.length === 0}
           >
-            {unpaidBills.length > 0 ? 'Pay Now (Sandbox)' : 'Dues Cleared'}
+            {unpaidBills.length > 0 ? `Pay Online • ${formatPaise(totalDuePaise)}` : 'Dues Cleared'}
           </button>
         </div>
 

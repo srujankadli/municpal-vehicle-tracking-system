@@ -7,6 +7,10 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 export interface AppConfig {
   env: 'development' | 'test' | 'production';
   port: number;
+  trustProxyHops: number;
+  cors: {
+    allowedOrigins: string[];
+  };
   jwt: {
     secret: string;
     expiresIn: string;
@@ -16,6 +20,8 @@ export interface AppConfig {
     host: string;
     port: number;
     name: string;
+    referenceName: string;
+    complianceName: string;
     // Dedicated role separation per Phase 2 & 3 architecture
     roles: {
       admin: {
@@ -80,6 +86,25 @@ export interface AppConfig {
     defaultCurrency: string;
     defaultGatewayProvider: string;
   };
+  rateLimiting: {
+    storeBackend: string;
+    hmacSecret: string;
+    redis?: {
+      host: string;
+      port: number;
+      password?: string;
+      tls: boolean;
+      keyPrefix: string;
+      connectTimeoutMs: number;
+      commandTimeoutMs: number;
+    };
+  };
+  compliance: {
+    evidenceStorageDir: string;
+    maxEvidenceSizeBytes: number;
+    allowedMimeTypes: string[];
+    maxImageDimension: number;
+  };
 }
 
 function parseBoolean(val: string | undefined, defaultVal: boolean): boolean {
@@ -93,9 +118,33 @@ function parseNumber(val: string | undefined, defaultVal: number): number {
   return isNaN(parsed) ? defaultVal : parsed;
 }
 
+export function parseCorsOrigins(val: string | undefined, env: string = process.env.NODE_ENV || 'development'): string[] {
+  if (val && val.trim().length > 0) {
+    return val
+      .split(',')
+      .map((o) => o.trim())
+      .filter((o) => o.length > 0);
+  }
+  if (env === 'production') {
+    return [];
+  }
+  // Safe default development & testing origins
+  return [
+    'http://localhost:5173',
+    'http://localhost:3000',
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:3000',
+    'https://citizen.municipal.gov.in',
+  ];
+}
+
 export const config: AppConfig = {
   env: (process.env.NODE_ENV as AppConfig['env']) || 'development',
   port: parseNumber(process.env.PORT, 3000),
+  trustProxyHops: parseNumber(process.env.TRUST_PROXY_HOPS, 0),
+  cors: {
+    allowedOrigins: parseCorsOrigins(process.env.CORS_ALLOWED_ORIGINS, (process.env.NODE_ENV as AppConfig['env']) || 'development'),
+  },
   jwt: {
     secret: process.env.JWT_SECRET || 'dev_insecure_jwt_secret_do_not_use_in_prod_min_32_chars!',
     expiresIn: process.env.JWT_EXPIRES_IN || '8h',
@@ -110,6 +159,12 @@ export const config: AppConfig = {
     },
     get name() {
       return process.env.DB_NAME || 'waste_management_dev';
+    },
+    get referenceName() {
+      return process.env.DB_REFERENCE_NAME || 'waste_management_utf8';
+    },
+    get complianceName() {
+      return process.env.DB_COMPLIANCE_NAME || 'waste_operational_utf8';
     },
     roles: {
       admin: {
@@ -180,8 +235,8 @@ export const config: AppConfig = {
     erpSettlementEnabled: parseBoolean(process.env.ERP_SETTLEMENT_ENABLED, false),
     erpExportFormat: (process.env.ERP_EXPORT_FORMAT as 'JSON' | 'CSV' | 'NONE') || 'NONE',
 
-    // Doorstep cash collection strictly deactivated for pilot
-    doorstepCashEnabled: false, // Strict hardcode for pilot per requirements
+    // Doorstep cash collection strictly deactivated for pilot (defaults to false)
+    doorstepCashEnabled: parseBoolean(process.env.DOORSTEP_CASH_ENABLED, false),
   },
   tracking: {
     currentFreshnessSeconds: parseNumber(process.env.TRACKING_CURRENT_SECONDS, 60),
@@ -195,6 +250,27 @@ export const config: AppConfig = {
     defaultCurrency: process.env.PAYMENT_DEFAULT_CURRENCY || 'INR',
     defaultGatewayProvider: process.env.PAYMENT_DEFAULT_PROVIDER || 'MOCK_GATEWAY',
   },
+  rateLimiting: {
+    storeBackend: (process.env.RATE_LIMIT_STORE || 'memory').trim().toLowerCase(),
+    hmacSecret: process.env.RATE_LIMIT_HMAC_SECRET || 'dev_rate_limit_hmac_secret_min_32_chars!',
+    redis: {
+      host: process.env.REDIS_HOST || '127.0.0.1',
+      port: parseNumber(process.env.REDIS_PORT, 6379),
+      password: process.env.REDIS_PASSWORD || undefined,
+      tls: parseBoolean(process.env.REDIS_TLS, false),
+      keyPrefix: process.env.REDIS_KEY_PREFIX || 'wm:rl:',
+      connectTimeoutMs: parseNumber(process.env.REDIS_CONNECT_TIMEOUT_MS, 3000),
+      commandTimeoutMs: parseNumber(process.env.REDIS_COMMAND_TIMEOUT_MS, 2000),
+    },
+  },
+  compliance: {
+    get evidenceStorageDir() {
+      return process.env.COMPLIANCE_EVIDENCE_DIR || path.resolve(process.cwd(), 'uploads/compliance/evidence');
+    },
+    maxEvidenceSizeBytes: 5 * 1024 * 1024, // 5 MB
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    maxImageDimension: 8192,
+  },
 };
 
 /**
@@ -204,29 +280,61 @@ export const config: AppConfig = {
 export function validateProductionConfig(cfg: AppConfig = config): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
 
+  // Enforce supported rate limiting storage backend across all environments
+  const validBackends = ['memory', 'redis'];
+  if (cfg.rateLimiting && !validBackends.includes(cfg.rateLimiting.storeBackend)) {
+    errors.push(
+      `CRITICAL: Unsupported RATE_LIMIT_STORE backend '${cfg.rateLimiting.storeBackend}'. Supported backends: [${validBackends.join(', ')}].`
+    );
+  }
+
+  if (cfg.rateLimiting?.storeBackend === 'redis') {
+    if (!cfg.rateLimiting.redis?.host) {
+      errors.push('CRITICAL: REDIS_HOST must be provided when RATE_LIMIT_STORE is set to redis.');
+    }
+    if (cfg.rateLimiting.redis?.port && (cfg.rateLimiting.redis.port < 1 || cfg.rateLimiting.redis.port > 65535)) {
+      errors.push('CRITICAL: REDIS_PORT must be a valid port number between 1 and 65535.');
+    }
+  }
+
   if (cfg.env === 'production') {
     // 1. JWT Secret security
-    if (!process.env.JWT_SECRET || cfg.jwt.secret.includes('dev_insecure') || cfg.jwt.secret.length < 32) {
+    const jwtSecret = cfg.jwt.secret || process.env.JWT_SECRET || '';
+    if (!jwtSecret || jwtSecret.includes('dev_insecure') || jwtSecret.includes('local_dev') || jwtSecret.length < 32) {
       errors.push('CRITICAL: JWT_SECRET must be explicitly provided in production and contain at least 32 characters.');
     }
 
     // 2. Database credentials security
-    if (!process.env.DB_APP_PASSWORD || cfg.database.roles.runtime.password?.includes('dev_secret')) {
+    const appPassword = cfg.database.roles.runtime.password || process.env.DB_APP_PASSWORD;
+    if (!appPassword || appPassword.includes('dev_secret') || appPassword.includes('local_dev')) {
       errors.push('CRITICAL: DB_APP_PASSWORD runtime database password must be securely configured.');
     }
 
-    if (!process.env.DB_MIGRATION_PASSWORD || cfg.database.roles.migration.password?.includes('dev_secret')) {
+    const migrationPassword = cfg.database.roles.migration.password || process.env.DB_MIGRATION_PASSWORD;
+    if (!migrationPassword || migrationPassword.includes('dev_secret') || migrationPassword.includes('local_dev')) {
       errors.push('CRITICAL: DB_MIGRATION_PASSWORD migration database password must be securely configured.');
     }
 
     // 3. Webhook secret
-    if (!process.env.PAYMENT_WEBHOOK_SECRET || cfg.payments.mockWebhookSecret.includes('dev_mock')) {
+    const webhookSecret = cfg.payments.mockWebhookSecret || process.env.PAYMENT_WEBHOOK_SECRET;
+    if (!webhookSecret || webhookSecret.includes('dev_mock')) {
       errors.push('CRITICAL: PAYMENT_WEBHOOK_SECRET must be explicitly configured with an authentic gateway secret in production.');
     }
 
     // 4. Doorstep cash strict pilot deactivation
     if (cfg.policies.doorstepCashEnabled) {
       errors.push('CRITICAL: Doorstep cash collection must remain deactivated for the pilot.');
+    }
+
+    // 5. CORS origin allowlist in production
+    if (cfg.cors.allowedOrigins.length === 0) {
+      errors.push('CRITICAL: CORS_ALLOWED_ORIGINS must be explicitly configured with at least one approved origin in production.');
+    }
+
+    // 6. Rate limiting HMAC secret
+    const hmacSecret = cfg.rateLimiting?.hmacSecret || process.env.RATE_LIMIT_HMAC_SECRET || '';
+    if (!hmacSecret || hmacSecret.includes('dev_rate_limit') || hmacSecret.length < 32) {
+      errors.push('CRITICAL: RATE_LIMIT_HMAC_SECRET must be explicitly configured in production and contain at least 32 characters.');
     }
   }
 

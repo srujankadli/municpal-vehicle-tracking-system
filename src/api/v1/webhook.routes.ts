@@ -1,13 +1,15 @@
 import { Router, Request, Response } from 'express';
 import { PaymentService } from '../../services/payment.service';
+import { webhookRateLimiter } from '../middleware/rate-limit.middleware';
 
 const router = Router();
 
 /**
  * POST /api/v1/webhooks/payments/:gateway
  * External payment gateway callback handler (HMAC signature verified).
+ * Protected by webhookRateLimiter against unauthenticated flood attacks.
  */
-router.post('/payments/:gateway', async (req: Request, res: Response, next) => {
+router.post('/payments/:gateway', webhookRateLimiter, async (req: Request, res: Response, next) => {
   try {
     const gateway = req.params.gateway as string;
     const rawBody = (req as any).rawBody || JSON.stringify(req.body);

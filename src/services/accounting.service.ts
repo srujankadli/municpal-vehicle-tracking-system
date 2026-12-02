@@ -1,5 +1,6 @@
 import { withTenantTransaction } from '../db/pool';
 import { config } from '../config';
+import { TrialBalanceReport } from '../types/reconciliation.types';
 
 export interface JournalLineInput {
   lineNumber: number;
@@ -221,9 +222,9 @@ export class AccountingService {
     return withTenantTransaction(tenantId, async (client) => {
       // Step 1: Acquire row-level lock on journal header
       const { rows: headerRows } = await client.query(
-        `SELECT id, tenant_id, entry_number, posting_date, status, currency, description 
-         FROM journal_entries 
-         WHERE id = $1 AND tenant_id = $2 
+        `SELECT id, tenant_id, entry_number, posting_date, status, currency, description
+         FROM journal_entries
+         WHERE id = $1 AND tenant_id = $2
          FOR UPDATE`,
         [journalEntryId, tenantId]
       );
@@ -240,9 +241,9 @@ export class AccountingService {
 
       // Step 2: Fetch lines with row-level lock
       const { rows: lines } = await client.query(
-        `SELECT id, line_number, account_id, entry_type, amount_minor_units, currency, memo 
-         FROM journal_entry_lines 
-         WHERE journal_entry_id = $1 AND tenant_id = $2 
+        `SELECT id, line_number, account_id, entry_type, amount_minor_units, currency, memo
+         FROM journal_entry_lines
+         WHERE journal_entry_id = $1 AND tenant_id = $2
          ORDER BY line_number ASC`,
         [journalEntryId, tenantId]
       );
@@ -279,12 +280,28 @@ export class AccountingService {
 
       // Step 5: Transition state from DRAFT to POSTED
       const { rows: updatedRows } = await client.query(
-        `UPDATE journal_entries 
-         SET status = 'POSTED', posted_at = CURRENT_TIMESTAMP 
-         WHERE id = $1 
+        `UPDATE journal_entries
+         SET status = 'POSTED', posted_at = CURRENT_TIMESTAMP
+         WHERE id = $1
          RETURNING id, entry_number, posting_date, status, posted_at, currency, description`,
         [journalEntryId]
       );
+
+      // Record immutable financial audit log
+      await this.recordFinancialAuditLog(client, tenantId, {
+        actorUserId: userId || null,
+        actorRole: 'MUNICIPAL_ADMIN',
+        action: 'JOURNAL_POSTED',
+        entityType: 'JOURNAL_ENTRY',
+        entityId: journalEntryId,
+        referenceNumber: updatedRows[0].entry_number,
+        outcome: 'SUCCESS',
+        metadata: {
+          totalMinorUnits: validation.totalDebitsMinorUnits.toString(),
+          linesCount: lines.length,
+          currency: header.currency,
+        },
+      });
 
       return {
         ...updatedRows[0],
@@ -311,9 +328,9 @@ export class AccountingService {
     return withTenantTransaction(tenantId, async (client) => {
       // 1. Lock and fetch original entry
       const { rows: originalRows } = await client.query(
-        `SELECT id, tenant_id, entry_number, posting_date, status, currency, description 
-         FROM journal_entries 
-         WHERE id = $1 AND tenant_id = $2 
+        `SELECT id, tenant_id, entry_number, posting_date, status, currency, description
+         FROM journal_entries
+         WHERE id = $1 AND tenant_id = $2
          FOR UPDATE`,
         [originalEntryId, tenantId]
       );
@@ -340,9 +357,9 @@ export class AccountingService {
 
       // 3. Fetch original lines
       const { rows: originalLines } = await client.query(
-        `SELECT line_number, account_id, entry_type, amount_minor_units, currency, memo 
-         FROM journal_entry_lines 
-         WHERE journal_entry_id = $1 AND tenant_id = $2 
+        `SELECT line_number, account_id, entry_type, amount_minor_units, currency, memo
+         FROM journal_entry_lines
+         WHERE journal_entry_id = $1 AND tenant_id = $2
          ORDER BY line_number ASC`,
         [originalEntryId, tenantId]
       );
@@ -417,12 +434,29 @@ export class AccountingService {
 
       // 6. Transition reversal header from DRAFT to POSTED (invokes database trigger verification)
       const { rows: postedReversalRows } = await client.query(
-        `UPDATE journal_entries 
-         SET status = 'POSTED', posted_at = CURRENT_TIMESTAMP 
-         WHERE id = $1 
+        `UPDATE journal_entries
+         SET status = 'POSTED', posted_at = CURRENT_TIMESTAMP
+         WHERE id = $1
          RETURNING id, entry_number, posting_date, status, business_event_type, business_event_id, currency, reversal_of_entry_id, description, posted_at`,
         [reversalHeader.id]
       );
+
+      // Record immutable financial audit log
+      await this.recordFinancialAuditLog(client, tenantId, {
+        actorUserId: userId || null,
+        actorRole: 'MUNICIPAL_ADMIN',
+        action: 'COMPENSATING_REVERSAL_POSTED',
+        entityType: 'JOURNAL_ENTRY',
+        entityId: reversalHeader.id,
+        referenceNumber: postedReversalRows[0].entry_number,
+        outcome: 'SUCCESS',
+        metadata: {
+          originalEntryId: original.id,
+          originalEntryNumber: original.entry_number,
+          reason: reversalReason,
+          reversalBusinessEventId,
+        },
+      });
 
       return {
         originalEntry: {
@@ -444,9 +478,9 @@ export class AccountingService {
   public static async getChartOfAccounts(tenantId: string): Promise<any[]> {
     return withTenantTransaction(tenantId, async (client) => {
       const { rows } = await client.query(
-        `SELECT id, account_code, account_name, account_type, normal_balance, is_active, is_demo 
-         FROM chart_of_accounts 
-         WHERE tenant_id = $1 
+        `SELECT id, account_code, account_name, account_type, normal_balance, is_active, is_demo
+         FROM chart_of_accounts
+         WHERE tenant_id = $1
          ORDER BY account_code ASC`,
         [tenantId]
       );
@@ -460,10 +494,10 @@ export class AccountingService {
   public static async getJournalEntries(tenantId: string, limit: number = 50): Promise<any[]> {
     return withTenantTransaction(tenantId, async (client) => {
       const { rows: headers } = await client.query(
-        `SELECT id, entry_number, posting_date, status, business_event_type, business_event_id, currency, reversal_of_entry_id, description, is_demo, created_at, posted_at 
-         FROM journal_entries 
-         WHERE tenant_id = $1 
-         ORDER BY posting_date DESC, created_at DESC 
+        `SELECT id, entry_number, posting_date, status, business_event_type, business_event_id, currency, reversal_of_entry_id, description, is_demo, created_at, posted_at
+         FROM journal_entries
+         WHERE tenant_id = $1
+         ORDER BY posting_date DESC, created_at DESC
          LIMIT $2`,
         [tenantId, limit]
       );
@@ -472,10 +506,10 @@ export class AccountingService {
 
       const headerIds = headers.map((h) => h.id);
       const { rows: lines } = await client.query(
-        `SELECT l.id, l.journal_entry_id, l.line_number, l.account_id, a.account_code, a.account_name, l.entry_type, l.amount_minor_units, l.currency, l.memo 
+        `SELECT l.id, l.journal_entry_id, l.line_number, l.account_id, a.account_code, a.account_name, l.entry_type, l.amount_minor_units, l.currency, l.memo
          FROM journal_entry_lines l
          JOIN chart_of_accounts a ON a.id = l.account_id
-         WHERE l.journal_entry_id = ANY($1::uuid[]) AND l.tenant_id = $2 
+         WHERE l.journal_entry_id = ANY($1::uuid[]) AND l.tenant_id = $2
          ORDER BY l.journal_entry_id, l.line_number ASC`,
         [headerIds, tenantId]
       );
@@ -495,6 +529,128 @@ export class AccountingService {
         ...h,
         lines: linesByHeader.get(h.id) || [],
       }));
+    });
+  }
+
+  /**
+   * Record an immutable entry in the financial audit log
+   */
+  public static async recordFinancialAuditLog(
+    client: any,
+    tenantId: string,
+    params: {
+      actorUserId?: string | null;
+      actorRole: string;
+      action: string;
+      entityType: string;
+      entityId: string;
+      referenceNumber?: string | null;
+      outcome?: string;
+      metadata?: any;
+    }
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO financial_audit_logs (
+        tenant_id, actor_user_id, actor_role, action, entity_type, entity_id, reference_number, outcome, metadata
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        tenantId,
+        params.actorUserId || null,
+        params.actorRole,
+        params.action,
+        params.entityType,
+        params.entityId,
+        params.referenceNumber || null,
+        params.outcome || 'SUCCESS',
+        JSON.stringify(params.metadata || {}),
+      ]
+    );
+  }
+
+  /**
+   * List immutable financial audit logs for verified tenant
+   */
+  public static async getFinancialAuditLogs(tenantId: string, limit: number = 50): Promise<any[]> {
+    return withTenantTransaction(tenantId, async (client) => {
+      const { rows } = await client.query(
+        `SELECT l.id, l.tenant_id, l.actor_user_id, u.full_name AS actor_name, l.actor_role,
+                l.action, l.entity_type, l.entity_id, l.reference_number, l.outcome,
+                l.metadata, l.is_demo, l.created_at
+         FROM financial_audit_logs l
+         LEFT JOIN users u ON u.id = l.actor_user_id
+         WHERE l.tenant_id = $1
+         ORDER BY l.created_at DESC
+         LIMIT $2`,
+        [tenantId, limit]
+      );
+      return rows;
+    });
+  }
+
+  /**
+   * Compute per-account Trial Balance and verify mathematical equality (Total Debits == Total Credits)
+   */
+  public static async getTrialBalance(tenantId: string): Promise<TrialBalanceReport> {
+    return withTenantTransaction(tenantId, async (client) => {
+      const sql = `
+        SELECT
+          a.id AS account_id,
+          a.account_code,
+          a.account_name,
+          a.account_type,
+          a.normal_balance,
+          COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' AND e.status = 'POSTED' THEN l.amount_minor_units ELSE 0 END), 0) AS debit_total,
+          COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' AND e.status = 'POSTED' THEN l.amount_minor_units ELSE 0 END), 0) AS credit_total
+        FROM chart_of_accounts a
+        LEFT JOIN journal_entry_lines l ON l.account_id = a.id AND l.tenant_id = a.tenant_id
+        LEFT JOIN journal_entries e ON e.id = l.journal_entry_id
+        WHERE a.tenant_id = $1
+        GROUP BY a.id, a.account_code, a.account_name, a.account_type, a.normal_balance
+        ORDER BY a.account_code ASC
+      `;
+
+      const { rows } = await client.query(sql, [tenantId]);
+
+      let totalDebits = BigInt(0);
+      let totalCredits = BigInt(0);
+
+      const accounts = rows.map((r) => {
+        const debit = BigInt(r.debit_total);
+        const credit = BigInt(r.credit_total);
+        totalDebits += debit;
+        totalCredits += credit;
+
+        let net: bigint;
+        if (r.normal_balance === 'DEBIT') {
+          net = debit - credit;
+        } else {
+          net = credit - debit;
+        }
+
+        return {
+          accountId: r.account_id,
+          accountCode: r.account_code,
+          accountName: r.account_name,
+          accountType: r.account_type,
+          normalBalance: r.normal_balance,
+          debitTotalMinorUnits: debit.toString(),
+          creditTotalMinorUnits: credit.toString(),
+          netBalanceMinorUnits: net.toString(),
+        };
+      });
+
+      const isBalanced = totalDebits === totalCredits;
+      const difference = totalDebits - totalCredits;
+
+      return {
+        tenantId,
+        generatedAt: new Date().toISOString(),
+        isBalanced,
+        totalDebitsMinorUnits: totalDebits.toString(),
+        totalCreditsMinorUnits: totalCredits.toString(),
+        differenceMinorUnits: difference.toString(),
+        accounts,
+      };
     });
   }
 

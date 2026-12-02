@@ -83,7 +83,7 @@ export const AdminMasterData: React.FC = () => {
                 </div>
                 <h3 style={{ fontSize: '1.15rem', marginBottom: '0.25rem' }}>{w.ward_name}</h3>
                 <div className="mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  Center: {w.center_latitude?.toFixed(4)}, {w.center_longitude?.toFixed(4)}
+                  Center: {w.center_latitude != null ? Number(w.center_latitude).toFixed(4) : 'N/A'}, {w.center_longitude != null ? Number(w.center_longitude).toFixed(4) : 'N/A'}
                 </div>
               </div>
             );
@@ -138,8 +138,8 @@ export const AdminMasterData: React.FC = () => {
                         {loc.ward_number || 'Ward'} {loc.ward_name ? `— ${loc.ward_name}` : ''}
                       </span>
                     </td>
-                    <td className="mono">{loc.center_latitude?.toFixed(5) || '—'}</td>
-                    <td className="mono">{loc.center_longitude?.toFixed(5) || '—'}</td>
+                    <td className="mono">{loc.center_latitude != null ? Number(loc.center_latitude).toFixed(5) : '—'}</td>
+                    <td className="mono">{loc.center_longitude != null ? Number(loc.center_longitude).toFixed(5) : '—'}</td>
                     <td>
                       <span className="badge badge-paid">Active Beat</span>
                     </td>

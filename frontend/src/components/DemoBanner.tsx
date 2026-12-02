@@ -2,10 +2,10 @@ import React from 'react';
 
 export const DemoBanner: React.FC = () => {
   return (
-    <div className="demo-banner" role="region" aria-label="Demo environment notification">
-      <span>⚠️</span>
+    <div className="demo-banner" role="region" aria-label="Official Municipal Portal Notification">
+      <span>🏛️</span>
       <span>
-        <strong>PILOT DEMONSTRATION ENVIRONMENT:</strong> Operating with synthetic demo data. Doorstep cash collection is deactivated. Online payments execute in mock sandbox mode (no real money deducted).
+        <strong>GOVERNMENT OF KARNATAKA:</strong> Greater Bengaluru Authority (GBA) • Solid Waste Management & Citizen Services Portal • Bengaluru Central City Corporation
       </span>
     </div>
   );

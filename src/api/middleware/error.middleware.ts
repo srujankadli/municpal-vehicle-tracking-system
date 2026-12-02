@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { logger } from '../../utils/logger';
 
 export function errorHandler(
   err: any,
@@ -6,8 +7,21 @@ export function errorHandler(
   res: Response,
   next: NextFunction
 ): void {
-  // Safe sanitized logging without leaking query params with credentials
-  console.error(`[API_ERROR] ${req.method} ${req.path}:`, err.message || err);
+  const sanitizedMessage = err?.message || 'An unexpected internal server error occurred.';
+
+  // Structured sanitized logging with request correlation
+  logger.error(
+    {
+      event: 'API_ERROR',
+      requestId: req.id,
+      method: req.method,
+      path: req.path,
+      errorName: err?.name,
+      errorCode: err?.code,
+      errorMessage: sanitizedMessage,
+    },
+    `[API_ERROR] ${req.method} ${req.path}: ${sanitizedMessage}`
+  );
 
   const message = err.message || 'An unexpected internal server error occurred.';
 
@@ -110,6 +124,16 @@ export function errorHandler(
     return;
   }
 
+  if (message.includes('FEATURE_DISABLED')) {
+    res.status(403).json({
+      error: {
+        code: 'FEATURE_DISABLED',
+        message,
+      },
+    });
+    return;
+  }
+
   if (message.includes('DOORSTEP_CASH_DISABLED')) {
     res.status(403).json({
       error: {
@@ -124,6 +148,60 @@ export function errorHandler(
     res.status(403).json({
       error: {
         code: 'AUTH_FORBIDDEN_BILL_ACCESS',
+        message,
+      },
+    });
+    return;
+  }
+
+  if (message.includes('DRIVER_ACCOUNT_NOT_VERIFIED')) {
+    res.status(400).json({
+      error: {
+        code: 'DRIVER_ACCOUNT_NOT_VERIFIED',
+        message,
+      },
+    });
+    return;
+  }
+
+  if (
+    message.includes('DUPLICATE_CHALLENGE_ACTIVE') ||
+    message.includes('CASH_COLLECTION_RATE_LIMIT_EXCEEDED') ||
+    message.includes('DRIVER_RATE_LIMIT_EXCEEDED')
+  ) {
+    res.status(429).json({
+      error: {
+        code: 'TOO_MANY_REQUESTS',
+        message,
+      },
+    });
+    return;
+  }
+
+  if (message.includes('INVALID_OTP')) {
+    res.status(400).json({
+      error: {
+        code: 'INVALID_OTP',
+        message,
+      },
+    });
+    return;
+  }
+
+  if (message.includes('CHALLENGE_EXPIRED')) {
+    res.status(400).json({
+      error: {
+        code: 'CHALLENGE_EXPIRED',
+        message,
+      },
+    });
+    return;
+  }
+
+  if (message.includes('ATTEMPTS_EXCEEDED')) {
+    res.status(400).json({
+      error: {
+        code: 'ATTEMPTS_EXCEEDED',
         message,
       },
     });

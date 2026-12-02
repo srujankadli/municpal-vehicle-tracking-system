@@ -3,10 +3,12 @@ import { query, runtimePool, withTenantTransaction } from '../db/pool';
 import { config } from '../config';
 import {
   AuthenticatedDevice,
+  AuthorityVehicleSnapshot,
   CitizenTrackingSnapshot,
   FreshnessStatus,
   ShiftStatus,
   TelemetryIngestPayload,
+  TelemetrySourceType,
 } from '../types/tracking.types';
 
 export class TrackingService {
@@ -48,7 +50,7 @@ export class TrackingService {
     const computedHash = this.hashToken(trimmed);
 
     const sql = `
-      SELECT 
+      SELECT
         d.id,
         d.tenant_id,
         d.vehicle_id,
@@ -224,8 +226,8 @@ export class TrackingService {
 
       // Check current active shift for this vehicle
       const { rows: shiftRows } = await client.query(
-        `SELECT id, shift_status 
-         FROM vehicle_shifts 
+        `SELECT id, shift_status
+         FROM vehicle_shifts
          WHERE vehicle_id = $1 AND tenant_id = $2 AND shift_status = 'ACTIVE'
          ORDER BY created_at DESC LIMIT 1`,
         [device.vehicleId, device.tenantId]
@@ -248,12 +250,14 @@ export class TrackingService {
         freshness = 'UNAVAILABLE';
       }
 
+      const sourceType: TelemetrySourceType = payload.source_type || (device.isDemo ? 'SIMULATION' : 'PHYSICAL_DEVICE');
+
       // Append to historical telemetry logs
       await client.query(
         `INSERT INTO vehicle_telemetry_logs (
-          tenant_id, vehicle_id, device_id, shift_id, latitude, longitude, 
-          speed_kmh, heading_degrees, event_timestamp, validation_status, is_demo
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACCEPTED', $10)`,
+          tenant_id, vehicle_id, device_id, shift_id, latitude, longitude,
+          speed_kmh, heading_degrees, event_timestamp, validation_status, is_demo, source_type
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACCEPTED', $10, $11)`,
         [
           device.tenantId,
           device.vehicleId,
@@ -265,15 +269,16 @@ export class TrackingService {
           heading,
           eventDate.toISOString(),
           device.isDemo,
+          sourceType,
         ]
       );
 
       // Upsert authoritative latest position
       await client.query(
         `INSERT INTO latest_vehicle_positions (
-          vehicle_id, tenant_id, device_id, shift_id, latitude, longitude, 
-          speed_kmh, heading_degrees, last_recorded_at, freshness_status, is_demo, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
+          vehicle_id, tenant_id, device_id, shift_id, latitude, longitude,
+          speed_kmh, heading_degrees, last_recorded_at, freshness_status, is_demo, source_type, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP)
         ON CONFLICT (vehicle_id) DO UPDATE SET
           device_id = EXCLUDED.device_id,
           shift_id = EXCLUDED.shift_id,
@@ -284,6 +289,7 @@ export class TrackingService {
           last_recorded_at = EXCLUDED.last_recorded_at,
           last_received_at = CURRENT_TIMESTAMP,
           freshness_status = EXCLUDED.freshness_status,
+          source_type = EXCLUDED.source_type,
           updated_at = CURRENT_TIMESTAMP`,
         [
           device.vehicleId,
@@ -297,6 +303,7 @@ export class TrackingService {
           eventDate.toISOString(),
           freshness,
           device.isDemo,
+          sourceType,
         ]
       );
 
@@ -350,8 +357,8 @@ export class TrackingService {
     return withTenantTransaction(tenantId, async (client) => {
       // 1. Fetch all localities where this citizen has registered active properties
       const { rows: propertyLocalities } = await client.query(
-        `SELECT DISTINCT p.locality_id 
-         FROM properties p 
+        `SELECT DISTINCT p.locality_id
+         FROM properties p
          WHERE p.citizen_user_id = $1 AND p.tenant_id = $2 AND p.is_active = TRUE`,
         [citizenUserId, tenantId]
       );
@@ -369,7 +376,7 @@ export class TrackingService {
 
       // 3. Query vehicles currently on shifts for the citizen's eligible localities
       let sql = `
-        SELECT 
+        SELECT
           v.id AS vehicle_id,
           v.vehicle_label,
           v.registration_number,
@@ -383,6 +390,7 @@ export class TrackingService {
           pos.speed_kmh,
           pos.heading_degrees,
           pos.last_recorded_at,
+          pos.source_type,
           pos.is_demo
         FROM vehicles v
         JOIN vehicle_shifts s ON s.vehicle_id = v.id AND s.tenant_id = v.tenant_id
@@ -414,6 +422,8 @@ export class TrackingService {
       return rows.map((r) => {
         const lastRecorded = r.last_recorded_at ? new Date(r.last_recorded_at) : new Date(0);
         const { freshness, elapsedSeconds } = this.calculateFreshness(lastRecorded, r.shift_status as ShiftStatus);
+        const isDemo = Boolean(r.is_demo);
+        const sourceType: TelemetrySourceType = (r.source_type as TelemetrySourceType) || (isDemo ? 'SIMULATION' : 'PHYSICAL_DEVICE');
 
         return {
           vehicle_id: r.vehicle_id,
@@ -430,8 +440,161 @@ export class TrackingService {
           elapsed_seconds: elapsedSeconds,
           last_recorded_at: r.last_recorded_at ? new Date(r.last_recorded_at).toISOString() : new Date(0).toISOString(),
           shift_status: r.shift_status as ShiftStatus,
-          is_demo: Boolean(r.is_demo),
-          simulation_notice: r.is_demo ? 'DEMONSTRATION MODE — SYNTHETIC TELEMETRY' : undefined,
+          is_demo: isDemo,
+          source_type: sourceType,
+          simulation_notice: sourceType === 'SIMULATION' ? 'DEMONSTRATION MODE — SYNTHETIC TELEMETRY' : undefined,
+        };
+      });
+    });
+  }
+
+  /**
+   * Query authorized vehicle fleet tracking for municipal authorities (Municipal Admins, Field Supervisors).
+   * Strictly enforces:
+   * 1. Prohibits Drivers (COLLECTION_STAFF / DRIVER) from accessing fleet tracking dashboards or monitoring APIs.
+   * 2. Prohibits Citizens from accessing fleet monitoring (must use getCitizenTracking instead).
+   * 3. Tenant boundary via withTenantTransaction & PostgreSQL RLS (cross-tenant access is impossible).
+   * 4. Returns all fleet vehicles in the verified municipality with operational statuses, shifts, and latest GPS telemetry.
+   * 5. Calculates dynamic freshness status based on active shifts and last recorded telemetry timestamps.
+   * 6. Supports operational filtering (wardId, localityId, operationalStatus, vehicleId).
+   */
+  public static async getAuthorityFleetTracking(
+    tenantId: string,
+    roleName: string,
+    filters?: {
+      wardId?: string;
+      localityId?: string;
+      operationalStatus?: string;
+      vehicleId?: string;
+    }
+  ): Promise<AuthorityVehicleSnapshot[]> {
+    // 1. Strict Role Guard
+    if (roleName === 'COLLECTION_STAFF' || roleName === 'DRIVER') {
+      throw new Error(
+        'AUTH_AUTHORITY_TRACKING_FORBIDDEN: Drivers and collection staff are strictly prohibited from accessing municipal tracking dashboards or fleet monitoring APIs.'
+      );
+    }
+
+    if (roleName === 'CITIZEN') {
+      throw new Error(
+        'AUTH_AUTHORITY_TRACKING_FORBIDDEN: Citizen role cannot access authority fleet monitoring. Use /api/v1/citizen/tracking instead.'
+      );
+    }
+
+    const allowedAuthorityRoles = ['MUNICIPAL_ADMIN', 'FIELD_SUPERVISOR', 'SUPERVISOR', 'SUPER_ADMIN'];
+    if (!allowedAuthorityRoles.includes(roleName)) {
+      throw new Error(
+        `AUTH_AUTHORITY_TRACKING_FORBIDDEN: Role ${roleName} is not authorized to access municipal fleet tracking.`
+      );
+    }
+
+    // 2. Query within verified tenant context under PostgreSQL RLS
+    return withTenantTransaction(tenantId, async (client) => {
+      let sql = `
+        SELECT
+          v.id AS vehicle_id,
+          v.registration_number,
+          v.vehicle_label,
+          v.vehicle_type,
+          v.capacity_metric_tonnes,
+          v.operational_status,
+          v.is_active,
+          v.is_demo,
+          s.id AS shift_id,
+          s.shift_status,
+          s.shift_date,
+          s.locality_id,
+          l.locality_name,
+          w.id AS ward_id,
+          w.ward_number,
+          w.ward_name,
+          s.driver_user_id,
+          u.full_name AS driver_name,
+          pos.latitude,
+          pos.longitude,
+          pos.speed_kmh,
+          pos.heading_degrees,
+          pos.last_recorded_at,
+          pos.source_type
+        FROM vehicles v
+        LEFT JOIN vehicle_shifts s ON s.vehicle_id = v.id
+          AND s.tenant_id = v.tenant_id
+          AND s.shift_status IN ('ACTIVE', 'PLANNED')
+        LEFT JOIN localities l ON l.id = s.locality_id
+        LEFT JOIN wards w ON w.id = l.ward_id
+        LEFT JOIN users u ON u.id = s.driver_user_id
+        LEFT JOIN latest_vehicle_positions pos ON pos.vehicle_id = v.id
+        WHERE v.tenant_id = $1
+      `;
+      const params: any[] = [tenantId];
+      let paramIdx = 2;
+
+      if (filters?.wardId) {
+        sql += ` AND w.id = $${paramIdx++}`;
+        params.push(filters.wardId);
+      }
+
+      if (filters?.localityId) {
+        sql += ` AND s.locality_id = $${paramIdx++}`;
+        params.push(filters.localityId);
+      }
+
+      if (filters?.operationalStatus) {
+        sql += ` AND v.operational_status = $${paramIdx++}`;
+        params.push(filters.operationalStatus);
+      }
+
+      if (filters?.vehicleId) {
+        sql += ` AND v.id = $${paramIdx++}`;
+        params.push(filters.vehicleId);
+      }
+
+      sql += ` ORDER BY v.vehicle_label ASC`;
+
+      const { rows } = await client.query(sql, params);
+
+      return rows.map((r) => {
+        const lastRecorded = r.last_recorded_at ? new Date(r.last_recorded_at) : null;
+        let freshness: FreshnessStatus = 'UNAVAILABLE';
+        let elapsedSeconds = 0;
+
+        if (lastRecorded && r.shift_status) {
+          const calc = this.calculateFreshness(lastRecorded, r.shift_status as ShiftStatus);
+          freshness = calc.freshness;
+          elapsedSeconds = calc.elapsedSeconds;
+        }
+
+        const isDemo = Boolean(r.is_demo);
+        const sourceType: TelemetrySourceType = (r.source_type as TelemetrySourceType) || (isDemo ? 'SIMULATION' : 'PHYSICAL_DEVICE');
+
+        return {
+          vehicle_id: r.vehicle_id,
+          registration_number: r.registration_number,
+          vehicle_label: r.vehicle_label,
+          vehicle_type: r.vehicle_type,
+          capacity_metric_tonnes: r.capacity_metric_tonnes ? parseFloat(r.capacity_metric_tonnes) : 0,
+          operational_status: r.operational_status,
+          is_active: Boolean(r.is_active),
+          shift_id: r.shift_id || null,
+          shift_status: (r.shift_status as ShiftStatus) || null,
+          shift_date: r.shift_date ? new Date(r.shift_date).toISOString().split('T')[0] : null,
+          locality_id: r.locality_id || null,
+          locality_name: r.locality_name || null,
+          ward_id: r.ward_id || null,
+          ward_number: r.ward_number || null,
+          ward_name: r.ward_name || null,
+          driver_user_id: r.driver_user_id || null,
+          driver_name: r.driver_name || null,
+          latitude: r.latitude !== null && r.latitude !== undefined ? parseFloat(r.latitude) : null,
+          longitude: r.longitude !== null && r.longitude !== undefined ? parseFloat(r.longitude) : null,
+          speed_kmh: r.speed_kmh !== null && r.speed_kmh !== undefined ? parseFloat(r.speed_kmh) : null,
+          heading_degrees: r.heading_degrees !== null && r.heading_degrees !== undefined ? parseFloat(r.heading_degrees) : null,
+          freshness,
+          elapsed_seconds: elapsedSeconds,
+          last_recorded_at: lastRecorded ? lastRecorded.toISOString() : null,
+          is_demo: isDemo,
+          source_type: sourceType,
+          simulation_notice: sourceType === 'SIMULATION' ? 'DEMONSTRATION MODE — SYNTHETIC TELEMETRY' : undefined,
         };
       });
     });

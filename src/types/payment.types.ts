@@ -2,11 +2,11 @@
  * Phase 6 Domain Types: Payment Foundation
  */
 
-export type PaymentStatus = 'PENDING' | 'SUCCESSFUL' | 'FAILED' | 'REFUNDED';
-export type PaymentMethod = 'ONLINE_GATEWAY' | 'DOORSTEP_CASH' | 'MUNICIPAL_COUNTER';
+export type PaymentStatus = 'PENDING' | 'SUCCESSFUL' | 'PAID' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED';
+export type PaymentMethod = 'ONLINE_GATEWAY' | 'DOORSTEP_CASH' | 'MUNICIPAL_COUNTER' | 'DRIVER_DIGITAL_DIRECT';
 export type BillStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'CANCELLED';
 
-export type PaymentEventType = 
+export type PaymentEventType =
   | 'ORDER_CREATED'
   | 'PAYMENT_AUTHORIZED'
   | 'PAYMENT_CAPTURED'
@@ -22,12 +22,26 @@ export interface BillRecord {
   propertyId: string;
   citizenUserId: string | null;
   billNumber: string;
+  billingPeriod: string;
   billingPeriodStart: string;
   billingPeriodEnd: string;
   amountDueMinorUnits: string; // BIGINT string
   amountPaidMinorUnits: string; // BIGINT string
   status: BillStatus;
   dueDate: string;
+  assignedRouteId?: string | null;
+  assignedDriverUserId?: string | null;
+  assignedDriverName?: string | null;
+  assignedRouteName?: string | null;
+  assignedVehicleIdentifier?: string | null;
+  collectionDate?: string | null;
+  driverReceivingAccountType?: string | null;
+  driverReceivingAccountMasked?: string | null;
+  driverReceivingAccountStatus?: string | null;
+  cashCollectionReference?: string | null;
+  cashStatus?: string | null;
+  cashAmountMinorUnits?: string | null;
+  notes?: string | null;
   isDemo: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -52,6 +66,14 @@ export interface PaymentTransactionRecord {
   isDemo: boolean;
   createdAt: Date;
   updatedAt: Date;
+  assignedDriverName?: string | null;
+  assignedRouteName?: string | null;
+  assignedVehicleIdentifier?: string | null;
+  collectionDate?: string | null;
+  billingPeriod?: string | null;
+  billNumber?: string | null;
+  propertyAddress?: string | null;
+  propertyIdentifier?: string | null;
 }
 
 export interface PaymentEventRecord {
@@ -106,3 +128,21 @@ export interface CreatePaymentOrderInput {
   currency?: string;
   idempotencyKey?: string;
 }
+
+export type SandboxPaymentOutcome = 'SUCCESS' | 'FAILURE' | 'PENDING' | 'CANCELLED' | 'TIMEOUT' | 'DUPLICATE_NOTIFICATION';
+
+export interface SimulateSandboxOutcomeInput {
+  paymentTransactionId: string;
+  outcome: SandboxPaymentOutcome;
+  failureReason?: string;
+}
+
+export interface SimulateSandboxOutcomeResult {
+  paymentTransaction: PaymentTransactionRecord;
+  webhookResult?: any;
+  simulationOutcome: SandboxPaymentOutcome;
+  status: string;
+  message: string;
+  isSimulated: boolean;
+}
+

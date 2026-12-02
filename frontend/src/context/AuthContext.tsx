@@ -12,6 +12,13 @@ interface AuthContextType {
   isLoading: boolean;
   error: string | null;
   login: (mobileNumber: string, password: string) => Promise<void>;
+  register: (payload: {
+    fullName: string;
+    mobileNumber: string;
+    password: string;
+    addressLine: string;
+    propertyType?: string;
+  }) => Promise<any>;
   logout: () => void;
   switchTenant: (tenantId: string) => void;
   clearError: () => void;
@@ -43,6 +50,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const storedTenantId = sessionStorage.getItem(STORAGE_KEYS.ACTIVE_TENANT_ID);
 
       if (storedToken && storedUser && storedMemberships) {
+        // Auto-migrate: invalidate obsolete cached session from previous demo state
+        if (storedMemberships.includes('Verdant') || storedUser.includes('Sunita Patel') || storedMemberships.includes('Oceanfront')) {
+          sessionStorage.clear();
+          setIsLoading(false);
+          return;
+        }
+
         const parsedUser: User = JSON.parse(storedUser);
         const parsedMemberships: TenantMembership[] = JSON.parse(storedMemberships);
 
@@ -61,6 +75,27 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setActiveTenant(current);
           apiClient.setTenantId(current.tenantId);
         }
+
+        // Dynamically refresh live user profile and tenant memberships from database
+        apiClient.getMe().then((res: any) => {
+          if (res && res.data && res.data.memberships) {
+            setUser(res.data.user);
+            setMemberships(res.data.memberships);
+            sessionStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(res.data.user));
+            sessionStorage.setItem(STORAGE_KEYS.MEMBERSHIPS, JSON.stringify(res.data.memberships));
+            const freshTenant =
+              res.data.memberships.find((m: TenantMembership) => m.tenantId === storedTenantId) ||
+              res.data.memberships.find((m: TenantMembership) => m.isDefault) ||
+              res.data.memberships[0] ||
+              null;
+            if (freshTenant) {
+              setActiveTenant(freshTenant);
+              apiClient.setTenantId(freshTenant.tenantId);
+            }
+          }
+        }).catch(() => {
+          // Token expiry or network glitch handled by unauthorized handler
+        });
       }
     } catch {
       // Clear corrupt sessionStorage safely
@@ -99,6 +134,41 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
     } catch (err: any) {
       setError(err.message || 'Login failed. Please verify credentials.');
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const register = async (payload: {
+    fullName: string;
+    mobileNumber: string;
+    password: string;
+    addressLine: string;
+    propertyType?: string;
+  }): Promise<any> => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await apiClient.register(payload);
+      setToken(res.token);
+      setUser(res.user);
+      setMemberships(res.memberships);
+      apiClient.setToken(res.token);
+
+      sessionStorage.setItem(STORAGE_KEYS.TOKEN, res.token);
+      sessionStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(res.user));
+      sessionStorage.setItem(STORAGE_KEYS.MEMBERSHIPS, JSON.stringify(res.memberships));
+
+      const defaultTenant = res.memberships.find((m) => m.isDefault) || res.memberships[0] || null;
+      if (defaultTenant) {
+        setActiveTenant(defaultTenant);
+        apiClient.setTenantId(defaultTenant.tenantId);
+        sessionStorage.setItem(STORAGE_KEYS.ACTIVE_TENANT_ID, defaultTenant.tenantId);
+      }
+      return res;
+    } catch (err: any) {
+      setError(err.message || 'Registration failed. Please check inputs.');
       throw err;
     } finally {
       setIsLoading(false);
@@ -144,6 +214,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         isLoading,
         error,
         login,
+        register,
         logout,
         switchTenant,
         clearError,

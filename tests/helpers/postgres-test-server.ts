@@ -127,6 +127,52 @@ export async function startPostgresTestServer(portOverride?: number): Promise<{ 
   console.log('[TEST_SERVER] Seeding synthetic demo data...');
   await seedDemoData();
 
+  // Provision dedicated UTF-8 compliance database for test cluster
+  try {
+    const { Client } = await import('pg');
+    const adminClient = new Client({
+      host: '127.0.0.1',
+      port: testPort,
+      database: 'postgres',
+      user: 'postgres',
+      password: 'password',
+    });
+    await adminClient.connect();
+    const { rows: utf8Db } = await adminClient.query(
+      "SELECT 1 FROM pg_database WHERE datname = 'waste_operational_utf8'"
+    );
+    if (utf8Db.length === 0) {
+      await adminClient.query(`
+        CREATE DATABASE waste_operational_utf8
+        WITH ENCODING = 'UTF8'
+        LC_COLLATE = 'C'
+        LC_CTYPE = 'C'
+        TEMPLATE = template0;
+      `);
+    }
+    await adminClient.end();
+
+    // Bootstrap and migrate waste_operational_utf8
+    const origDbName = process.env.DB_NAME;
+    process.env.DB_NAME = 'waste_operational_utf8';
+    process.env.DB_ADMIN_USER = 'postgres';
+    process.env.DB_ADMIN_PASSWORD = 'password';
+    await resetPools();
+    await runBootstrap({ endPool: false });
+
+    process.env.DB_ADMIN_USER = 'waste_dba_admin';
+    process.env.DB_ADMIN_PASSWORD = 'dba_local_dev_secret_only';
+    await resetPools();
+    await runMigrations();
+
+    // Restore DB_NAME to waste_management_dev
+    process.env.DB_NAME = origDbName || 'waste_management_dev';
+    process.env.DB_COMPLIANCE_NAME = 'waste_operational_utf8';
+    await resetPools();
+  } catch (err: any) {
+    console.error('[TEST_SERVER] Failed to provision test waste_operational_utf8:', err.message);
+  }
+
   console.log('[TEST_SERVER] Database bootstrap, migration, and seeding sequence complete.');
   isInitialized = true;
   return { isEmbedded: true, port: testPort };

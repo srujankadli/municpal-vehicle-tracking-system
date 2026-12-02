@@ -41,35 +41,21 @@ async function main() {
   } else {
     console.log(`[DEV_SERVER] Starting local embedded PostgreSQL 18 on port ${dbPort}...`);
     const dbDir = path.resolve(process.cwd(), `.tmp_dev_pg_${dbPort}`);
-
-    if (fs.existsSync(dbDir)) {
-      const pgCtl = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/windows-x64/native/bin/pg_ctl.exe');
-      if (fs.existsSync(pgCtl)) {
-        try {
-          spawnSync(pgCtl, ['stop', '-D', dbDir, '-m', 'immediate', '-w'], { timeout: 3000 });
-        } catch {}
-      }
-      for (let attempt = 0; attempt < 8; attempt++) {
-        try {
-          fs.rmSync(dbDir, { recursive: true, force: true });
-          break;
-        } catch {
-          await new Promise((r) => setTimeout(r, 250));
-        }
-      }
-    }
+    const alreadyExists = fs.existsSync(dbDir);
 
     embeddedInstance = new EmbeddedPostgres({
       databaseDir: dbDir,
       port: dbPort,
       user: 'postgres',
       password: 'password',
-      persistent: false,
+      persistent: true,
     });
 
-    await embeddedInstance.initialise();
+    if (!alreadyExists) {
+      await embeddedInstance.initialise();
+    }
     await embeddedInstance.start();
-    console.log(`[DEV_SERVER] Embedded PostgreSQL running on port ${dbPort}.`);
+    console.log(`[DEV_SERVER] Embedded PostgreSQL running on port ${dbPort} (persistent: true, existing: ${alreadyExists}).`);
   }
 
   process.env.DB_HOST = '127.0.0.1';
@@ -87,7 +73,7 @@ async function main() {
   process.env.DB_ADMIN_PASSWORD = 'dba_local_dev_secret_only';
   await resetPools();
 
-  console.log('[DEV_SERVER] Running database migrations 001-007...');
+  console.log('[DEV_SERVER] Running all forward database migrations...');
   await runMigrations();
 
   console.log('[DEV_SERVER] Seeding synthetic municipal demo datasets...');

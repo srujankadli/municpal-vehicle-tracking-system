@@ -47,15 +47,36 @@ export class AuthService {
   }
 
   /**
+   * Authoritatively verify user existence and active account status in the database.
+   * Never relies on client-provided assertions or unverified JWT claims.
+   */
+  public static async getUserAccountStatus(userId: string): Promise<{ exists: boolean; isActive: boolean }> {
+    const { rows } = await query(
+      'SELECT id, is_active FROM users WHERE id = $1',
+      [userId]
+    );
+
+    if (rows.length === 0) {
+      return { exists: false, isActive: false };
+    }
+
+    return {
+      exists: true,
+      isActive: Boolean(rows[0].is_active),
+    };
+  }
+
+  /**
    * Derive verified tenant membership from authenticated user.
    * NEVER trust client-provided tenant headers or slugs without membership verification.
+   * Ensures the user account, membership, and tenant are all actively enabled.
    */
   public static async getVerifiedMembership(
     userId: string,
     requestedTenantId?: string
   ): Promise<VerifiedMembership> {
     let sql = `
-      SELECT 
+      SELECT
         m.id AS membership_id,
         m.tenant_id,
         t.name AS tenant_name,
@@ -63,9 +84,11 @@ export class AuthService {
         r.role_name,
         t.is_demo
       FROM user_tenant_memberships m
+      JOIN users u ON u.id = m.user_id
       JOIN tenants t ON t.id = m.tenant_id
       JOIN user_roles r ON r.id = m.role_id
-      WHERE m.user_id = $1 
+      WHERE m.user_id = $1
+        AND u.is_active = TRUE
         AND m.is_active = TRUE
         AND t.is_active = TRUE
     `;
@@ -109,11 +132,11 @@ export class AuthService {
   }
 
   /**
-   * List all verified municipal memberships for a user
+   * List all verified municipal memberships for an active user
    */
   public static async getUserMemberships(userId: string): Promise<VerifiedMembership[]> {
     const sql = `
-      SELECT 
+      SELECT
         m.id AS membership_id,
         m.tenant_id,
         t.name AS tenant_name,
@@ -121,9 +144,11 @@ export class AuthService {
         r.role_name,
         t.is_demo
       FROM user_tenant_memberships m
+      JOIN users u ON u.id = m.user_id
       JOIN tenants t ON t.id = m.tenant_id
       JOIN user_roles r ON r.id = m.role_id
-      WHERE m.user_id = $1 
+      WHERE m.user_id = $1
+        AND u.is_active = TRUE
         AND m.is_active = TRUE
         AND t.is_active = TRUE
       ORDER BY t.name ASC

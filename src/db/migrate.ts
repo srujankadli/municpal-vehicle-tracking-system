@@ -2,6 +2,21 @@ import fs from 'fs';
 import path from 'path';
 import { migrationPool } from './pool';
 
+/**
+ * Dedicated PostgreSQL 32-bit advisory lock key for schema migrations.
+ * Prevents concurrent execution of DDL migrations across multiple cluster instances/pods.
+ */
+export const MIGRATION_ADVISORY_LOCK_ID = 987654321;
+
+/**
+ * Executes pending database migrations in forward-only sequence.
+ *
+ * DESIGN CONSTRAINTS & RECOVERY:
+ * - Migrations are strictly forward-only (append-only) to protect ledger invariants.
+ * - Destructive down-migrations are intentionally prohibited. Corrections are performed
+ *   via compensating forward migrations.
+ * - Concurrency is serialized via PostgreSQL session-level advisory locking.
+ */
 export async function runMigrations(): Promise<{ applied: string[]; skipped: string[] }> {
   const migrationsDir = path.resolve(__dirname, 'migrations');
   if (!fs.existsSync(migrationsDir)) {
@@ -14,10 +29,15 @@ export async function runMigrations(): Promise<{ applied: string[]; skipped: str
     .sort();
 
   const client = await migrationPool.connect();
+  let lockAcquired = false;
   const applied: string[] = [];
   const skipped: string[] = [];
 
   try {
+    // Acquire dedicated advisory lock before any migration inspection or execution
+    await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_ADVISORY_LOCK_ID]);
+    lockAcquired = true;
+
     // Ensure migrations table exists
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -58,6 +78,13 @@ export async function runMigrations(): Promise<{ applied: string[]; skipped: str
 
     return { applied, skipped };
   } finally {
+    if (lockAcquired) {
+      try {
+        await client.query('SELECT pg_advisory_unlock($1)', [MIGRATION_ADVISORY_LOCK_ID]);
+      } catch (unlockErr) {
+        console.error('Error releasing migration advisory lock:', unlockErr);
+      }
+    }
     client.release();
   }
 }

@@ -7,17 +7,20 @@ import { CreateOrderParams, GatewayEventPayload, GatewayOrderResult, PaymentEven
  */
 export interface IPaymentGatewayAdapter {
   getProviderName(): string;
+  isSimulationMode?(): boolean;
+  getSimulationModeName?(): string;
   createOrder(params: CreateOrderParams): Promise<GatewayOrderResult>;
   verifyWebhookSignature(rawBody: string, signature: string, secret: string): boolean;
   parseWebhookEvent(rawBody: string, headers: Record<string, string>, secret: string): GatewayEventPayload;
 }
 
 /**
- * Mock / Sandbox implementation of IPaymentGatewayAdapter for testing and demonstration.
- * Does NOT connect to live gateways or process real money.
+ * Provider-neutral Local Simulation implementation of IPaymentGatewayAdapter.
+ * Explicitly named local sandbox for offline testing and municipal pilot demonstration.
+ * Does NOT connect to live gateways, transfer funds, or process real money.
  */
 export class MockPaymentGatewayAdapter implements IPaymentGatewayAdapter {
-  private readonly providerName: string;
+  protected readonly providerName: string;
 
   constructor(providerName: string = 'MOCK_GATEWAY') {
     this.providerName = providerName;
@@ -25,6 +28,14 @@ export class MockPaymentGatewayAdapter implements IPaymentGatewayAdapter {
 
   public getProviderName(): string {
     return this.providerName;
+  }
+
+  public isSimulationMode(): boolean {
+    return true;
+  }
+
+  public getSimulationModeName(): string {
+    return 'LOCAL_SIMULATION_MOCK';
   }
 
   /**
@@ -86,8 +97,13 @@ export class MockPaymentGatewayAdapter implements IPaymentGatewayAdapter {
   /**
    * Helper to generate a valid HMAC signature for mock / test webhooks.
    */
+  public static generateWebhookSignature(rawBody: string | object, secret: string): string {
+    const payloadStr = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
+    return crypto.createHmac('sha256', secret).update(payloadStr, 'utf8').digest('hex');
+  }
+
   public generateWebhookSignature(rawBody: string, secret: string): string {
-    return crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
+    return MockPaymentGatewayAdapter.generateWebhookSignature(rawBody, secret);
   }
 
   /**
@@ -178,3 +194,14 @@ export class MockPaymentGatewayAdapter implements IPaymentGatewayAdapter {
     };
   }
 }
+
+/**
+ * Explicit Local Simulation Payment Adapter alias.
+ * Conforms strictly to IPaymentGatewayAdapter.
+ */
+export class LocalSimulationPaymentAdapter extends MockPaymentGatewayAdapter {
+  constructor() {
+    super('LOCAL_SIMULATION_MOCK');
+  }
+}
+
