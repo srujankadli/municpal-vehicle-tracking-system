@@ -1,4 +1,6 @@
 import express, { Express, Request, Response } from 'express';
+import fs from 'fs';
+import path from 'path';
 import { errorHandler } from './api/middleware/error.middleware';
 import authRoutes from './api/v1/auth.routes';
 import discoveryRoutes from './api/v1/discovery.routes';
@@ -43,7 +45,14 @@ export function createApp(): Express {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-XSS-Protection', '1; mode=block');
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none';");
+    if (req.path.startsWith('/api') || req.path === '/health' || req.path === '/ready') {
+      res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none';");
+    } else {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://server.arcgisonline.com; connect-src 'self'; frame-ancestors 'none';"
+      );
+    }
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');
     next();
@@ -162,6 +171,16 @@ export function createApp(): Express {
   app.use('/api/v1/reference', referenceRoutes);
   app.use('/api/v1/compliance/evidence', complianceEvidenceRoutes);
   app.use('/api/v1/compliance', complianceWorkflowRoutes);
+
+  // Serve built React/Vite frontend (frontend/dist) and SPA fallback for non-API GET routes
+  const frontendDistDir = path.resolve(process.cwd(), 'frontend', 'dist');
+  const frontendIndexHtml = path.join(frontendDistDir, 'index.html');
+  if (fs.existsSync(frontendDistDir) && fs.existsSync(frontendIndexHtml)) {
+    app.use(express.static(frontendDistDir));
+    app.get(/^(?!\/api(?:\/|$)|\/health(?:\/|$)|\/ready(?:\/|$)).*/, (_req: Request, res: Response) => {
+      res.sendFile(frontendIndexHtml);
+    });
+  }
 
   // Centralized Error Handling Middleware
   app.use(errorHandler);
