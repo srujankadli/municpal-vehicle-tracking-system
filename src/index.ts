@@ -20,6 +20,25 @@ if (!prodCheck.valid) {
 
 async function initializeDatabase(): Promise<void> {
   try {
+    const rawDbUrl = (process.env.DATABASE_URL || config.database.url || '').trim();
+    let targetHost = config.database.host;
+    if (rawDbUrl) {
+      try {
+        targetHost = new URL(rawDbUrl).hostname;
+      } catch {
+        targetHost = 'invalid-url';
+      }
+    }
+    logger.info(
+      {
+        event: 'DB_CONFIG_CHECK',
+        databaseUrlDetected: Boolean(rawDbUrl),
+        targetHost,
+        environment: config.env,
+      },
+      `Database startup check: DATABASE_URL detected=${Boolean(rawDbUrl)}, host=${targetHost}`
+    );
+
     const migResult = await runMigrations();
     logger.info(
       { event: 'DB_MIGRATIONS_COMPLETE', applied: migResult.applied.length, skipped: migResult.skipped.length },

@@ -12,7 +12,7 @@ function buildPoolConfig(
   role: 'runtime' | 'migration' | 'admin',
   overrides: Partial<PoolConfig> = {}
 ): PoolConfig {
-  const dbUrl = (config.database.url || process.env.DATABASE_URL || '').trim();
+  const dbUrl = (process.env.DATABASE_URL || config.database.url || '').trim();
   if (dbUrl) {
     const useSsl =
       config.env === 'production' ||
