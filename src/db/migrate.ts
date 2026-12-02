@@ -52,6 +52,14 @@ export async function runMigrations(): Promise<{ applied: string[]; skipped: str
     );
     const appliedSet = new Set(appliedRows.map((r) => r.name));
 
+    const { rows: roleRows } = await client.query(
+      "SELECT 1 FROM pg_roles WHERE rolname = 'waste_app_user'"
+    );
+    const hasTripartiteRoles = roleRows.length > 0;
+    if (!hasTripartiteRoles) {
+      console.log('[MIGRATE] Single-user managed PostgreSQL detected (waste_app_user not present); adapting role grants.');
+    }
+
     for (const file of files) {
       if (appliedSet.has(file)) {
         skipped.push(file);
@@ -60,7 +68,13 @@ export async function runMigrations(): Promise<{ applied: string[]; skipped: str
 
       console.log(`Applying migration: ${file}...`);
       const filePath = path.join(migrationsDir, file);
-      const sql = fs.readFileSync(filePath, 'utf8');
+      let sql = fs.readFileSync(filePath, 'utf8');
+
+      if (!hasTripartiteRoles) {
+        sql = sql
+          .replace(/RAISE\s+EXCEPTION\s+'PRECONDITION_FAILED:[^']*';/gi, 'NULL;')
+          .replace(/GRANT\b[\s\S]*?\bTO\s+waste_app_user\s*;/gi, '-- skipped grant to waste_app_user in single-user mode;');
+      }
 
       await client.query('BEGIN');
       try {

@@ -69,6 +69,12 @@ export function validateBootstrapCredentials(cfg = config): { valid: boolean; er
  *    lack superuser and bypassrls privileges.
  */
 export async function runBootstrap(options: BootstrapOptions = {}): Promise<void> {
+  const dbUrl = (config.database.url || process.env.DATABASE_URL || '').trim();
+  if (dbUrl) {
+    console.log('[BOOTSTRAP] Managed single-user DATABASE_URL detected; skipping tripartite cluster role creation.');
+    return;
+  }
+
   const bootstrapFile = path.resolve(__dirname, 'bootstrap.sql');
   if (!fs.existsSync(bootstrapFile)) {
     throw new Error(`Bootstrap SQL script not found at ${bootstrapFile}`);

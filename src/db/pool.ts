@@ -1,4 +1,4 @@
-import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { Pool, PoolClient, PoolConfig, QueryResult, QueryResultRow } from 'pg';
 import { config } from '../config';
 
 let _runtimePool: Pool | null = null;
@@ -7,65 +7,82 @@ let _adminPool: Pool | null = null;
 let _referencePool: Pool | null = null;
 let _compliancePool: Pool | null = null;
 
+function buildPoolConfig(
+  databaseName: string,
+  role: 'runtime' | 'migration' | 'admin',
+  overrides: Partial<PoolConfig> = {}
+): PoolConfig {
+  const dbUrl = (config.database.url || process.env.DATABASE_URL || '').trim();
+  if (dbUrl) {
+    const useSsl =
+      config.env === 'production' ||
+      Boolean(process.env.RENDER) ||
+      dbUrl.includes('render.com') ||
+      dbUrl.includes('sslmode=require');
+    return {
+      connectionString: dbUrl,
+      ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+      ...overrides,
+    };
+  }
+
+  return {
+    host: config.database.host,
+    port: config.database.port,
+    database: databaseName,
+    user: config.database.roles[role].user,
+    password: config.database.roles[role].password,
+    ...overrides,
+  };
+}
+
 export function getRuntimePool(): Pool {
   if (!_runtimePool) {
-    _runtimePool = new Pool({
-      host: config.database.host,
-      port: config.database.port,
-      database: config.database.name,
-      user: config.database.roles.runtime.user,
-      password: config.database.roles.runtime.password,
-      max: config.database.maxConnections,
-      idleTimeoutMillis: config.database.idleTimeoutMillis,
-      connectionTimeoutMillis: 5000,
-    });
+    _runtimePool = new Pool(
+      buildPoolConfig(config.database.name, 'runtime', {
+        max: config.database.maxConnections,
+        idleTimeoutMillis: config.database.idleTimeoutMillis,
+        connectionTimeoutMillis: 5000,
+      })
+    );
   }
   return _runtimePool;
 }
 
 export function getMigrationPool(): Pool {
   if (!_migrationPool) {
-    _migrationPool = new Pool({
-      host: config.database.host,
-      port: config.database.port,
-      database: config.database.name,
-      user: config.database.roles.migration.user,
-      password: config.database.roles.migration.password,
-      max: 5,
-      idleTimeoutMillis: 10000,
-      connectionTimeoutMillis: 10000,
-    });
+    _migrationPool = new Pool(
+      buildPoolConfig(config.database.name, 'migration', {
+        max: 5,
+        idleTimeoutMillis: 10000,
+        connectionTimeoutMillis: 10000,
+      })
+    );
   }
   return _migrationPool;
 }
 
 export function getAdminPool(): Pool {
   if (!_adminPool) {
-    _adminPool = new Pool({
-      host: config.database.host,
-      port: config.database.port,
-      database: config.database.name,
-      user: config.database.roles.admin.user,
-      password: config.database.roles.admin.password,
-      max: 2,
-      idleTimeoutMillis: 10000,
-    });
+    _adminPool = new Pool(
+      buildPoolConfig(config.database.name, 'admin', {
+        max: 2,
+        idleTimeoutMillis: 10000,
+      })
+    );
   }
   return _adminPool;
 }
 
 export function getReferencePool(): Pool {
   if (!_referencePool) {
-    _referencePool = new Pool({
-      host: config.database.host,
-      port: config.database.port,
-      database: config.database.referenceName,
-      user: config.database.roles.runtime.user,
-      password: config.database.roles.runtime.password,
-      max: 5,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000,
-    });
+    _referencePool = new Pool(
+      buildPoolConfig(config.database.referenceName, 'runtime', {
+        max: 5,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000,
+      })
+    );
     _referencePool.on('error', (err) => {
       // Secure logging: never expose passwords or connection strings
       console.error('[DATABASE_REFERENCE_POOL_ERROR] Unexpected idle client error on reference pool:', err.message);
@@ -76,16 +93,13 @@ export function getReferencePool(): Pool {
 
 export function getCompliancePool(): Pool {
   if (!_compliancePool) {
-    _compliancePool = new Pool({
-      host: config.database.host,
-      port: config.database.port,
-      database: config.database.complianceName,
-      user: config.database.roles.runtime.user,
-      password: config.database.roles.runtime.password,
-      max: 10,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000,
-    });
+    _compliancePool = new Pool(
+      buildPoolConfig(config.database.complianceName, 'runtime', {
+        max: 10,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000,
+      })
+    );
     _compliancePool.on('error', (err) => {
       // Secure logging: never expose passwords or connection strings
       console.error('[DATABASE_COMPLIANCE_POOL_ERROR] Unexpected idle client error on compliance pool:', err.message);

@@ -126,7 +126,8 @@ export function parseCorsOrigins(val: string | undefined, env: string = process.
       .filter((o) => o.length > 0);
   }
   if (env === 'production') {
-    return [];
+    const renderUrl = process.env.RENDER_EXTERNAL_URL?.trim();
+    return renderUrl ? [renderUrl] : [];
   }
   // Safe default development & testing origins
   return [
@@ -304,15 +305,18 @@ export function validateProductionConfig(cfg: AppConfig = config): { valid: bool
       errors.push('CRITICAL: JWT_SECRET must be explicitly provided in production and contain at least 32 characters.');
     }
 
-    // 2. Database credentials security
-    const appPassword = cfg.database.roles.runtime.password || process.env.DB_APP_PASSWORD;
-    if (!appPassword || appPassword.includes('dev_secret') || appPassword.includes('local_dev')) {
-      errors.push('CRITICAL: DB_APP_PASSWORD runtime database password must be securely configured.');
-    }
+    // 2. Database credentials security (skip separate role passwords when using single-user DATABASE_URL)
+    const hasDatabaseUrl = Boolean((cfg.database.url || process.env.DATABASE_URL || '').trim());
+    if (!hasDatabaseUrl) {
+      const appPassword = cfg.database.roles.runtime.password || process.env.DB_APP_PASSWORD;
+      if (!appPassword || appPassword.includes('dev_secret') || appPassword.includes('local_dev')) {
+        errors.push('CRITICAL: DB_APP_PASSWORD runtime database password must be securely configured.');
+      }
 
-    const migrationPassword = cfg.database.roles.migration.password || process.env.DB_MIGRATION_PASSWORD;
-    if (!migrationPassword || migrationPassword.includes('dev_secret') || migrationPassword.includes('local_dev')) {
-      errors.push('CRITICAL: DB_MIGRATION_PASSWORD migration database password must be securely configured.');
+      const migrationPassword = cfg.database.roles.migration.password || process.env.DB_MIGRATION_PASSWORD;
+      if (!migrationPassword || migrationPassword.includes('dev_secret') || migrationPassword.includes('local_dev')) {
+        errors.push('CRITICAL: DB_MIGRATION_PASSWORD migration database password must be securely configured.');
+      }
     }
 
     // 3. Webhook secret
