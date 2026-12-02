@@ -176,8 +176,34 @@ router.post('/register', async (req: Request, res: Response, next: NextFunction)
 
       let targetLocalityId = localityId;
       if (!targetLocalityId) {
-        const locRes = await client.query('SELECT id FROM localities WHERE tenant_id = $1 ORDER BY created_at ASC LIMIT 1', [tenantId]);
-        targetLocalityId = locRes.rows[0]?.id;
+        const allLocsRes = await client.query<{
+          id: string;
+          locality_name: string;
+          ward_name: string;
+        }>(
+          `SELECT l.id, l.locality_name, w.ward_name
+           FROM localities l
+           JOIN wards w ON l.ward_id = w.id
+           WHERE l.tenant_id = $1
+           ORDER BY l.created_at ASC`,
+          [tenantId]
+        );
+
+        const normalizedAddr = addressLine
+          .toLowerCase()
+          .replace(/marathalli/g, 'marathahalli')
+          .replace(/malleswaram/g, 'malleshwaram')
+          .replace(/k\.?\s*r\.?\s*puram/g, 'kr puram')
+          .replace(/e-?city/g, 'electronic city')
+          .replace(/kasturinagar/g, 'kasturi nagar');
+
+        const matchedLoc = allLocsRes.rows.find((row) => {
+          const locTokens = row.locality_name.toLowerCase().split(/[\s,/()-]+/).filter((t) => t.length >= 3);
+          const wardTokens = row.ward_name.toLowerCase().split(/[\s,/()-]+/).filter((t) => t.length >= 3 && t !== 'ward');
+          return [...locTokens, ...wardTokens].some((token) => normalizedAddr.includes(token));
+        });
+
+        targetLocalityId = matchedLoc?.id || allLocsRes.rows[0]?.id;
       }
 
       await client.query(

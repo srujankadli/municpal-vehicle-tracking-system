@@ -419,8 +419,18 @@ class ApiClient {
   // ==========================================
   // Vehicle GPS Simulation & Route Geometry
   // ==========================================
-  public async getRouteDefinition(localityId?: string): Promise<{ data: RouteDefinition }> {
-    const qs = localityId ? `?localityId=${localityId}` : '';
+  public async getRouteDefinition(
+    localityId?: string,
+    lat?: number | null,
+    lon?: number | null,
+    name?: string | null
+  ): Promise<{ data: RouteDefinition }> {
+    const params = new URLSearchParams();
+    if (localityId) params.set('localityId', localityId);
+    if (lat != null && !isNaN(lat)) params.set('lat', String(lat));
+    if (lon != null && !isNaN(lon)) params.set('lon', String(lon));
+    if (name) params.set('name', name);
+    const qs = params.toString() ? `?${params.toString()}` : '';
     return this.request<{ data: RouteDefinition }>(`/api/v1/telemetry/routes${qs}`);
   }
 

@@ -94,6 +94,22 @@ export const AdminTracking: React.FC = () => {
     return () => clearInterval(interval);
   }, [activeTenant, selectedWardId, selectedStatus, selectedFreshness]);
 
+  // Dynamically shift route & map whenever selectedVehicle changes
+  useEffect(() => {
+    if (!selectedVehicle) return;
+    apiClient
+      .getRouteDefinition(
+        selectedVehicle.locality_id || undefined,
+        selectedVehicle.latitude,
+        selectedVehicle.longitude,
+        selectedVehicle.locality_name
+      )
+      .then((res) => {
+        if (res?.data) setRoute(res.data);
+      })
+      .catch(() => {});
+  }, [selectedVehicle?.vehicle_id, selectedVehicle?.locality_id]);
+
   // Handle single simulation step for selected vehicle
   const handleStepSimulation = async () => {
     if (!selectedVehicle) return;

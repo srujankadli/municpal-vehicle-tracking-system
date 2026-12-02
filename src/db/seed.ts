@@ -817,6 +817,152 @@ export async function seedDemoData(): Promise<void> {
       [vhmcTruck2Id, vhmcTenantId, dev2Id, shift2Id]
     );
 
+    // Additional Major & Minor Bengaluru Wards, Localities, Drivers, Vehicles, Shifts & Schedules
+    const bengaluruWardFleet = [
+      { wardNum: 'WARD-03', wardName: 'Ward 85 - Marathahalli', locName: 'Marathahalli Outer Ring Road', lat: 12.9591, lon: 77.6974, driverMobile: '+919876543220', driverName: 'Suresh Babu (BBMP Driver)', regNo: 'KA-01-G-3001', label: 'KA-01-G-3001 / Tipper Truck (Marathahalli Ward 85)', devSerial: 'DEV-BLR-3001', prefix: 'dev_blr01' },
+      { wardNum: 'WARD-04', wardName: 'Ward 84 - Whitefield / Hagadur', locName: 'Whitefield Main Road, ITPL', lat: 12.9698, lon: 77.7499, driverMobile: '+919876543221', driverName: 'Karthik Gowda (BBMP Driver)', regNo: 'KA-03-G-3002', label: 'KA-03-G-3002 / Compactor Truck (Whitefield Ward 84)', devSerial: 'DEV-BLR-3002', prefix: 'dev_blr02' },
+      { wardNum: 'WARD-05', wardName: 'Ward 80 - Indiranagar / Hoysala Nagar', locName: '100 Feet Road, Indiranagar', lat: 12.9784, lon: 77.6408, driverMobile: '+919876543222', driverName: 'Manjunath N. (BBMP Driver)', regNo: 'KA-03-G-3003', label: 'KA-03-G-3003 / Tipper Truck (Indiranagar Ward 80)', devSerial: 'DEV-BLR-3003', prefix: 'dev_blr03' },
+      { wardNum: 'WARD-06', wardName: 'Ward 151 - Koramangala', locName: '80 Feet Road, Koramangala', lat: 12.9352, lon: 77.6245, driverMobile: '+919876543223', driverName: 'Prakash Rao (BBMP Driver)', regNo: 'KA-01-G-3004', label: 'KA-01-G-3004 / Compactor Truck (Koramangala Ward 151)', devSerial: 'DEV-BLR-3004', prefix: 'dev_blr04' },
+      { wardNum: 'WARD-07', wardName: 'Ward 169 - Jayanagar', locName: '4th Block, Jayanagar', lat: 12.9250, lon: 77.5938, driverMobile: '+919876543224', driverName: 'Venkatesh M. (BBMP Driver)', regNo: 'KA-05-G-3005', label: 'KA-05-G-3005 / Tipper Truck (Jayanagar Ward 169)', devSerial: 'DEV-BLR-3005', prefix: 'dev_blr05' },
+      { wardNum: 'WARD-08', wardName: 'Ward 45 - Malleshwaram', locName: 'Sampige Road, Malleshwaram', lat: 13.0055, lon: 77.5692, driverMobile: '+919876543225', driverName: 'Nagaraj S. (BBMP Driver)', regNo: 'KA-04-G-3006', label: 'KA-04-G-3006 / Tipper Truck (Malleshwaram Ward 45)', devSerial: 'DEV-BLR-3006', prefix: 'dev_blr06' },
+      { wardNum: 'WARD-09', wardName: 'Ward 4 - Yelahanka Satellite Town', locName: 'Yelahanka New Town Main Road', lat: 13.1007, lon: 77.5963, driverMobile: '+919876543226', driverName: 'Harish K. (BBMP Driver)', regNo: 'KA-50-G-3007', label: 'KA-50-G-3007 / Compactor Truck (Yelahanka Ward 4)', devSerial: 'DEV-BLR-3007', prefix: 'dev_blr07' },
+      { wardNum: 'WARD-10', wardName: 'Ward 174 - HSR Layout', locName: '27th Main Road, HSR Layout', lat: 12.9121, lon: 77.6446, driverMobile: '+919876543227', driverName: 'Deepak V. (BBMP Driver)', regNo: 'KA-01-G-3008', label: 'KA-01-G-3008 / Tipper Truck (HSR Layout Ward 174)', devSerial: 'DEV-BLR-3008', prefix: 'dev_blr08' },
+      { wardNum: 'WARD-11', wardName: 'Ward 191 - Electronic City / Singasandra', locName: 'Hosur Road, Electronic City', lat: 12.8452, lon: 77.6602, driverMobile: '+919876543228', driverName: 'Ravi Kumar B. (BBMP Driver)', regNo: 'KA-51-G-3009', label: 'KA-51-G-3009 / Compactor Truck (Electronic City Ward 191)', devSerial: 'DEV-BLR-3009', prefix: 'dev_blr09' },
+      { wardNum: 'WARD-12', wardName: 'Ward 99 - Rajajinagar', locName: 'Dr Rajkumar Road, Rajajinagar', lat: 12.9982, lon: 77.5530, driverMobile: '+919876543229', driverName: 'Shiva Prasad (BBMP Driver)', regNo: 'KA-02-G-3010', label: 'KA-02-G-3010 / Tipper Truck (Rajajinagar Ward 99)', devSerial: 'DEV-BLR-3010', prefix: 'dev_blr10' },
+      { wardNum: 'WARD-13', wardName: 'Ward 159 - Kengeri / Banashankari', locName: 'Mysore Road, Kengeri / Banashankari', lat: 12.9177, lon: 77.5230, driverMobile: '+919876543230', driverName: 'Mahesh Gowda (BBMP Driver)', regNo: 'KA-41-G-3011', label: 'KA-41-G-3011 / Tipper Truck (Kengeri Ward 159)', devSerial: 'DEV-BLR-3011', prefix: 'dev_blr11' },
+      { wardNum: 'WARD-14', wardName: 'Ward 21 - Hebbal / RT Nagar', locName: 'Bellary Road, Hebbal', lat: 13.0354, lon: 77.5988, driverMobile: '+919876543231', driverName: 'Anil Kumar R. (BBMP Driver)', regNo: 'KA-04-G-3012', label: 'KA-04-G-3012 / Compactor Truck (Hebbal Ward 21)', devSerial: 'DEV-BLR-3012', prefix: 'dev_blr12' },
+      { wardNum: 'WARD-15', wardName: 'Ward 52 - KR Puram', locName: 'Old Madras Road, KR Puram', lat: 13.0012, lon: 77.6960, driverMobile: '+919876543232', driverName: 'Ganesh Shetty (BBMP Driver)', regNo: 'KA-53-G-3013', label: 'KA-53-G-3013 / Tipper Truck (KR Puram Ward 52)', devSerial: 'DEV-BLR-3013', prefix: 'dev_blr13' },
+      { wardNum: 'WARD-16', wardName: 'Ward 150 - Bellandur / Sarjapur', locName: 'Bellandur Outer Ring Road', lat: 12.9260, lon: 77.6762, driverMobile: '+919876543233', driverName: 'Santosh Kumar P. (BBMP Driver)', regNo: 'KA-01-G-3014', label: 'KA-01-G-3014 / Compactor Truck (Bellandur Ward 150)', devSerial: 'DEV-BLR-3014', prefix: 'dev_blr14' },
+    ];
+
+    const driverRoleId = roleMap.get('COLLECTION_STAFF');
+    const adminUserIdForSched = userMap.get('+919876543210');
+
+    for (const wf of bengaluruWardFleet) {
+      // 1. Ward
+      const { rows: wRows } = await client.query(
+        `INSERT INTO wards (tenant_id, ward_number, ward_name, center_latitude, center_longitude, is_demo)
+         VALUES ($1, $2, $3, $4, $5, TRUE)
+         ON CONFLICT (tenant_id, ward_number) DO UPDATE SET
+           ward_name = EXCLUDED.ward_name,
+           center_latitude = EXCLUDED.center_latitude,
+           center_longitude = EXCLUDED.center_longitude
+         RETURNING id`,
+        [vhmcTenantId, wf.wardNum, wf.wardName, wf.lat, wf.lon]
+      );
+      const wId = wRows[0].id;
+
+      // 2. Locality
+      const { rows: lRows } = await client.query(
+        `INSERT INTO localities (tenant_id, ward_id, locality_name, center_latitude, center_longitude, is_demo)
+         VALUES ($1, $2, $3, $4, $5, TRUE)
+         ON CONFLICT (ward_id, locality_name) DO UPDATE SET
+           center_latitude = EXCLUDED.center_latitude,
+           center_longitude = EXCLUDED.center_longitude
+         RETURNING id`,
+        [vhmcTenantId, wId, wf.locName, wf.lat, wf.lon]
+      );
+      const lId = lRows[0].id;
+
+      // 3. Driver User & Membership
+      const { rows: dUserRows } = await client.query(
+        `INSERT INTO users (mobile_number, password_hash, full_name, is_active)
+         VALUES ($1, $2, $3, TRUE)
+         ON CONFLICT (mobile_number) DO UPDATE SET full_name = EXCLUDED.full_name, is_active = TRUE
+         RETURNING id`,
+        [wf.driverMobile, demoPasswordHash, wf.driverName]
+      );
+      const dUserId = dUserRows[0].id;
+
+      if (driverRoleId) {
+        await client.query(
+          `INSERT INTO user_tenant_memberships (user_id, tenant_id, role_id, is_active, is_demo)
+           VALUES ($1, $2, $3, TRUE, TRUE)
+           ON CONFLICT (user_id, tenant_id) DO NOTHING`,
+          [dUserId, vhmcTenantId, driverRoleId]
+        );
+      }
+
+      // 4. Vehicle
+      const { rows: vehRows } = await client.query(
+        `INSERT INTO vehicles (tenant_id, registration_number, vehicle_label, vehicle_type, capacity_metric_tonnes, operational_status, is_active, is_demo)
+         VALUES ($1, $2, $3, 'TIPPER', 3.00, 'ACTIVE', TRUE, TRUE)
+         ON CONFLICT (tenant_id, registration_number) DO UPDATE SET vehicle_label = EXCLUDED.vehicle_label, is_active = TRUE
+         RETURNING id`,
+        [vhmcTenantId, wf.regNo, wf.label]
+      );
+      const vehId = vehRows[0].id;
+
+      // 5. Tracking Device
+      const devTokenHash = TrackingService.hashToken(`${wf.prefix}_s3cr3t_token_2026`);
+      const { rows: devRows } = await client.query(
+        `INSERT INTO tracking_devices (tenant_id, vehicle_id, device_serial, key_prefix, token_hash, status, is_demo)
+         VALUES ($1, $2, $3, $4, $5, 'ACTIVE', TRUE)
+         ON CONFLICT (tenant_id, vehicle_id) DO UPDATE SET status = 'ACTIVE'
+         RETURNING id`,
+        [vhmcTenantId, vehId, wf.devSerial, wf.prefix, devTokenHash]
+      );
+      const dId = devRows[0].id;
+
+      // 6. Active Shift for Today (Idempotent)
+      const { rows: existingShift } = await client.query(
+        `SELECT id FROM vehicle_shifts
+         WHERE tenant_id = $1 AND vehicle_id = $2 AND shift_date = CURRENT_DATE AND shift_status = 'ACTIVE'
+         LIMIT 1`,
+        [vhmcTenantId, vehId]
+      );
+      let sId: string;
+      if (existingShift.length > 0) {
+        sId = existingShift[0].id;
+      } else {
+        const { rows: newShift } = await client.query(
+          `INSERT INTO vehicle_shifts (tenant_id, vehicle_id, driver_user_id, locality_id, shift_date, shift_status, start_time, is_demo)
+           VALUES ($1, $2, $3, $4, CURRENT_DATE, 'ACTIVE', CURRENT_TIMESTAMP - INTERVAL '1 hour', TRUE)
+           RETURNING id`,
+          [vhmcTenantId, vehId, dUserId, lId]
+        );
+        sId = newShift[0].id;
+      }
+
+      // 7. Live Vehicle Position at exact Bengaluru Ward Coordinates
+      await client.query(
+        `INSERT INTO latest_vehicle_positions (
+          vehicle_id, tenant_id, device_id, shift_id, latitude, longitude, speed_kmh, heading_degrees,
+          last_recorded_at, freshness_status, is_demo, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, 16.00, 90.00, CURRENT_TIMESTAMP - INTERVAL '15 seconds', 'CURRENT', TRUE, CURRENT_TIMESTAMP)
+         ON CONFLICT (vehicle_id) DO UPDATE SET
+          shift_id = EXCLUDED.shift_id,
+          latitude = EXCLUDED.latitude,
+          longitude = EXCLUDED.longitude,
+          last_recorded_at = EXCLUDED.last_recorded_at,
+          freshness_status = 'CURRENT',
+          updated_at = CURRENT_TIMESTAMP`,
+        [vehId, vhmcTenantId, dId, sId, wf.lat, wf.lon]
+      );
+
+      // 8. Weekly Collection Schedule for Locality
+      if (adminUserIdForSched) {
+        const days = [
+          { day: 'MONDAY', cat: 'ORGANIC_WET' },
+          { day: 'TUESDAY', cat: 'RECYCLABLE_DRY' },
+          { day: 'WEDNESDAY', cat: 'ORGANIC_WET' },
+          { day: 'THURSDAY', cat: 'MIXED' },
+          { day: 'FRIDAY', cat: 'ORGANIC_WET' },
+          { day: 'SATURDAY', cat: 'RECYCLABLE_DRY' },
+        ];
+        for (const d of days) {
+          await client.query(
+            `INSERT INTO collection_schedules (
+              tenant_id, locality_id, route_name, vehicle_id, driver_user_id,
+              day_of_week, frequency, waste_category, start_time, end_time,
+              effective_from, effective_to, is_active, created_by_user_id, is_demo
+            ) VALUES ($1, $2, $3, $4, $5, $6, 'WEEKLY', $7, '07:00', '09:30', '2026-01-01', NULL, TRUE, $8, TRUE)`,
+            [vhmcTenantId, lId, `${wf.locName} Collection Loop`, vehId, dUserId, d.day, d.cat, adminUserIdForSched]
+          );
+        }
+      }
+    }
+
     // 5. Tenant 2: Bengaluru East City Corporation (BECC)
     const { rows: t2Rows } = await client.query(
       `INSERT INTO tenants (name, slug, is_active, is_demo)

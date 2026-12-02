@@ -6,6 +6,7 @@ import { requireAuth } from '../middleware/auth.middleware';
 import { requireVerifiedTenant } from '../middleware/tenant.middleware';
 import { telemetryIpRateLimiter, telemetryDeviceRateLimiter } from '../middleware/rate-limit.middleware';
 import { config } from '../../config';
+import { query } from '../../db/pool';
 
 const router = Router();
 
@@ -70,9 +71,33 @@ router.post(
  * GET /api/v1/telemetry/routes
  * Returns configured route definitions and geographic waypoints for map visualization.
  */
-router.get('/routes', (req: Request, res: Response) => {
+router.get('/routes', async (req: Request, res: Response) => {
   const localityId = req.query.localityId as string | undefined;
-  const route = GpsSimulatorService.getRouteDefinition(localityId);
+  let lat = req.query.lat ? parseFloat(String(req.query.lat)) : undefined;
+  let lon = req.query.lon ? parseFloat(String(req.query.lon)) : undefined;
+  let name = req.query.name as string | undefined;
+
+  if ((lat === undefined || isNaN(lat) || lon === undefined || isNaN(lon)) && localityId) {
+    try {
+      const { rows } = await query<{
+        locality_name: string;
+        center_latitude: string;
+        center_longitude: string;
+      }>(
+        'SELECT locality_name, center_latitude, center_longitude FROM localities WHERE id = $1 LIMIT 1',
+        [localityId]
+      );
+      if (rows[0]) {
+        lat = parseFloat(rows[0].center_latitude);
+        lon = parseFloat(rows[0].center_longitude);
+        name = name || rows[0].locality_name;
+      }
+    } catch {
+      // Non-fatal fallback to default route
+    }
+  }
+
+  const route = GpsSimulatorService.getRouteDefinition(localityId, lat, lon, name);
   res.json({ data: route });
 });
 

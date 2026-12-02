@@ -69,6 +69,22 @@ export const CitizenTracking: React.FC = () => {
     return () => clearInterval(interval);
   }, []);
 
+  // Dynamically shift route & map whenever selectedVehicle or its locality changes
+  useEffect(() => {
+    if (!selectedVehicle) return;
+    apiClient
+      .getRouteDefinition(
+        selectedVehicle.locality_id,
+        selectedVehicle.latitude,
+        selectedVehicle.longitude,
+        selectedVehicle.locality_name
+      )
+      .then((res) => {
+        if (res?.data) setRoute(res.data);
+      })
+      .catch(() => {});
+  }, [selectedVehicle?.vehicle_id, selectedVehicle?.locality_id]);
+
   // Handle single simulation step
   const handleStepSimulation = async () => {
     if (!selectedVehicle) return;

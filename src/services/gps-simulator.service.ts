@@ -113,10 +113,55 @@ export class GpsSimulatorService {
   }
 
   /**
-   * Retrieves configured route geometry for a locality.
+   * Retrieves configured route geometry for a locality (or dynamically builds one around centerLat/centerLon).
    */
-  public static getRouteDefinition(_localityId?: string): RouteDefinition {
-    // Currently returns Pine Grove loop (extensible to other localities)
+  public static getRouteDefinition(
+    _localityId?: string,
+    centerLat?: number,
+    centerLon?: number,
+    localityName?: string
+  ): RouteDefinition {
+    if (
+      typeof centerLat === 'number' &&
+      !isNaN(centerLat) &&
+      typeof centerLon === 'number' &&
+      !isNaN(centerLon)
+    ) {
+      const area = localityName || 'Bengaluru Ward';
+      const round = (n: number) => Math.round(n * 1000000) / 1000000;
+      const pts = [
+        { dLat: -0.0042, dLon: -0.0045, label: `${area} Municipal Depot`, isStop: false },
+        { dLat: -0.0028, dLon: -0.0030, label: `${area} Approach Road`, isStop: false },
+        { dLat: -0.0012, dLon: -0.0014, label: `Stop 1: ${area} Sector A`, isStop: true, stopName: `${area} Sector A`, dwellSeconds: 15 },
+        { dLat: 0.0000, dLon: 0.0000, label: `${area} Main Junction`, isStop: false },
+        { dLat: 0.0014, dLon: 0.0016, label: `Stop 2: ${area} Market Cross`, isStop: true, stopName: `${area} Market Cross`, dwellSeconds: 20 },
+        { dLat: 0.0026, dLon: 0.0028, label: `${area} Residential Cross`, isStop: false },
+        { dLat: 0.0036, dLon: 0.0038, label: `Stop 3: ${area} Extension`, isStop: true, stopName: `${area} Extension`, dwellSeconds: 15 },
+        { dLat: 0.0044, dLon: 0.0046, label: `${area} Transfer Link`, isStop: false },
+        { dLat: 0.0050, dLon: 0.0052, label: `BBMP Processing & Transfer Point (${area})`, isStop: true, stopName: `${area} Processing Point`, dwellSeconds: 30 },
+      ];
+
+      return {
+        localityName: area,
+        routeName: `${area} Collection Loop`,
+        bounds: {
+          minLat: round(centerLat - 0.0055),
+          maxLat: round(centerLat + 0.0060),
+          minLon: round(centerLon - 0.0055),
+          maxLon: round(centerLon + 0.0060),
+        },
+        waypoints: pts.map((p, idx) => ({
+          stepIndex: idx,
+          label: p.label,
+          latitude: round(centerLat + p.dLat),
+          longitude: round(centerLon + p.dLon),
+          isStop: p.isStop,
+          stopName: p.stopName,
+          dwellSeconds: p.dwellSeconds,
+        })),
+      };
+    }
+
     return PINE_GROVE_ROUTE;
   }
 
