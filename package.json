@@ -7,7 +7,7 @@
     "doc": "docs"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node -e \"const fs=require('fs'); fs.cpSync('src/db/migrations','dist/db/migrations',{recursive:true}); fs.copyFileSync('src/db/bootstrap.sql','dist/db/bootstrap.sql');\"",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
     "db:bootstrap": "tsx src/db/bootstrap.ts",

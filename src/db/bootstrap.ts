@@ -75,7 +75,10 @@ export async function runBootstrap(options: BootstrapOptions = {}): Promise<void
     return;
   }
 
-  const bootstrapFile = path.resolve(__dirname, 'bootstrap.sql');
+  let bootstrapFile = path.resolve(__dirname, 'bootstrap.sql');
+  if (!fs.existsSync(bootstrapFile)) {
+    bootstrapFile = path.resolve(process.cwd(), 'src', 'db', 'bootstrap.sql');
+  }
   if (!fs.existsSync(bootstrapFile)) {
     throw new Error(`Bootstrap SQL script not found at ${bootstrapFile}`);
   }

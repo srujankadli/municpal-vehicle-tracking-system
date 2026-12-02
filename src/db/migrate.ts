@@ -18,7 +18,10 @@ export const MIGRATION_ADVISORY_LOCK_ID = 987654321;
  * - Concurrency is serialized via PostgreSQL session-level advisory locking.
  */
 export async function runMigrations(): Promise<{ applied: string[]; skipped: string[] }> {
-  const migrationsDir = path.resolve(__dirname, 'migrations');
+  let migrationsDir = path.join(__dirname, 'migrations');
+  if (!fs.existsSync(migrationsDir)) {
+    migrationsDir = path.resolve(process.cwd(), 'src', 'db', 'migrations');
+  }
   if (!fs.existsSync(migrationsDir)) {
     throw new Error(`Migrations directory not found: ${migrationsDir}`);
   }
